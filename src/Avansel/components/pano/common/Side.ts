@@ -1,3 +1,4 @@
+import { clip } from '../../clip'
 import { Group, Frustum, Vector3 } from 'three'
 import { pano } from '../../../config.json'
 import type { SideBounds } from '../../utils'
@@ -22,23 +23,10 @@ export function createSide(side: string, level: number) {
 // so even a sliver at a cube seam maps to the correct high-resolution tiles.
 export function faceBounds(group: Group, level: number, frustum: Frustum): SideBounds | null {
   const size = pano.tileBase + pano.maxLevels - level
-  let points = [[0,0],[1,0],[1,1],[0,1]].map(([x, y]) => ({
+  const points = clip([[0,0],[1,0],[1,1],[0,1]].map(([x, y]) => ({
     x, y, p: new Vector3((x-.5)*size, (.5-y)*size, 0).applyMatrix4(group.matrix)
-  }))
-  for (const plane of frustum.planes) {
-    const polygon: typeof points = []
-    for (let i=0; i<points.length; i++) {
-      const a = points[i], b = points[(i+1)%points.length]
-      const da = plane.distanceToPoint(a.p), db = plane.distanceToPoint(b.p)
-      if (da >= 0) polygon.push(a)
-      if ((da < 0) !== (db < 0)) {
-        const t = da / (da - db)
-        polygon.push({x:a.x+(b.x-a.x)*t, y:a.y+(b.y-a.y)*t, p:a.p.clone().lerp(b.p,t)})
-      }
-    }
-    if (!polygon.length) return null
-    points = polygon
-  }
+  })), frustum)
+  if (!points.length) return null
   const range = (k: 'x' | 'y') => {
     const values = points.map(p => p[k])
     return {min:Math.min(...values), max:Math.max(...values)}

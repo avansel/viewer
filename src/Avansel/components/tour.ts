@@ -1,3 +1,4 @@
+import { copyPolygon } from './hotspot/polygon'
 import type { SceneSpec } from '../Types'
 import { validateHotspot } from './hotspot/Overlay'
 
@@ -16,9 +17,11 @@ export function sceneMap(scenes: SceneSpec[]) {
       ids.add(marker.id)
       return {...marker}
     })
-    map.set(scene.id,{...scene,view:{...scene.view},hotspots})
+    const polygons = (scene.polygons ?? []).map(copyPolygon)
+    if (new Set(polygons.map(p => p.id)).size !== polygons.length) throw new Error('Duplicate polygon id')
+    map.set(scene.id,{...scene,view:{...scene.view},hotspots,polygons})
   }
-  for (const scene of map.values()) for (const marker of scene.hotspots) {
+  for (const scene of map.values()) for (const marker of [...scene.hotspots, ...scene.polygons]) {
     if (marker.target && !map.has(marker.target)) throw new Error('Unknown target: ' + marker.target)
   }
   return map

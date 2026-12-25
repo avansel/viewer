@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Draw interactive spherical polygons with clipping across the longitude seam and viewport edges. Support touch, mouse and keyboard navigation.
+- Include TypeScript declarations, a local JPEG-to-cube converter and regression tests for pinch and level 16.
+- Clamp the field of view when replacing a deeply zoomed panorama with a lower-resolution one.
+
 ## 0.2.0
 
 - Add tours with validated destinations, per-scene views and keyboard-accessible hotspots.

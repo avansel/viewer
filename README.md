@@ -2,45 +2,16 @@
 
 Avansel Viewer is an open source JavaScript panorama viewer built on top of Three.js.
 
-It currently provides a small viewer core for:
+View a single equirectangular JPEG or a tiled cube. Connect scenes with accessible hotspots and polygon regions. Avansel handles mouse, wheel, touch, pinch, camera animation and container resizing.
 
-- equirectangular sphere panoramas
-- multiresolution tiled panoramas
-- mouse and touch navigation
-- zoom and smooth camera movement
-
-## What this project does
-
-The library renders a panorama inside a DOM container and manages:
-
-- WebGL renderer creation
-- perspective camera setup
-- render loop
-- resize handling
-- mouse and touch controls
-- tile visibility updates for multires panoramas
-
-This repository also contains a local demo page and a small Express server for development.
-
-## Current project status
-
-The supported public API is intentionally small and focused on viewing panoramas.
-
-Documented and implemented today:
-
-- `sphere(source)`
-- `multires(levels, source)`
-- `withTween(enabled)`
-- `start()`
-- `stop()`
-- `destroy()`
-
-Use setScenes() to connect panoramas with clickable, keyboard-accessible hotspots.
+- [16-level calibration cube](https://avansel.github.io/examples/multires-2/)
+- [Tour with hotspots and polygons](https://avansel.github.io/examples/tour/)
+- [Release notes](CHANGELOG.md)
 
 ## Installation
 
 ```bash
-npm i avansel
+npm install https://github.com/avansel/viewer/releases/download/v0.3.0/avansel-0.3.0.tgz
 ```
 
 ## Quick start
@@ -141,6 +112,42 @@ Call `goToScene(id)` to navigate or `getSceneId()` to read the displayed scene.
 A tiled scene uses `type:'multires'`, `levels` and a tile source. A sphere accepts `options`.
 Use `addHotspot(marker)`, `updateHotspot(id, changes)` or `removeHotspot(id)` on the active scene. Modify your scene definitions to persist edits across visits.
 Style the buttons via `.avansel-hotspot`. Listen to `hotspotClick` on the canvas and call `preventDefault()` to intercept navigation. `sceneChanged` reports the previous and new scene IDs after a successful switch. Failed navigation leaves the previous scene interactive.
+
+### Polygon regions
+
+```js
+viewer.addPolygon({
+  id: 'gallery', label: 'Visit the gallery', target: 'desk',
+  vertices: [
+    {lat:10, lng:70}, {lat:10, lng:85},
+    {lat:-8, lng:85}, {lat:-8, lng:70}
+  ]
+})
+```
+
+Pass an array of `polygons` in each scene or use `addPolygon`, `updatePolygon(id, changes)` and `removePolygon(id)`.
+List the corners of a simple region in order, within a hemisphere. Edges follow short great-circle arcs, including across longitude zero.
+Style `.avansel-polygon` with CSS fill and stroke. The canvas emits a cancelable `polygonClick` with `detail.id`, `detail.sceneId` and optional `detail.target`. Use a label for keyboard users. Dragging still rotates the panorama.
+
+## Convert a panorama locally
+
+With Node.js, FFmpeg with the v360 filter and ImageMagick 7 installed, run this command in the repository. Use a 2:1 equirectangular JPEG and a new output directory. The npm package includes the script at `node_modules/avansel/examples/convert.mjs`.
+
+```sh
+node examples/convert.mjs input.jpg tiles
+```
+
+Serve the resulting 30 JPEGs under `/tiles/`. The six faces are front, right, back, left, up and down. Each detailed face contains four tiles in row-major order. No network upload is needed.
+
+```js
+viewer.multires([
+  {tileSize:512, size:512, fallback:true},
+  {tileSize:512, size:1024}
+], () => (side, level, x, y) => {
+  const face = 'frblud'.indexOf(side)
+  return level === 0 ? `/tiles/base-${face}.jpg` : `/tiles/level-${face}-${x + 2*y}.jpg`
+}).start()
+```
 
 ## Multiresolution format
 
@@ -297,7 +304,6 @@ We would like to extend our thanks to the following sponsors for funding Avansel
 
 ## Premium Partners
 
-- [Virturos](https://virturos.com)
 - [Avansel](https://avansel.com)
 - [TrueVirtualTours](https://truevirtualtours.com)
 - [Grinev Studio](https://grinev.studio)

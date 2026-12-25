@@ -10,7 +10,7 @@ import type Pano from './components/pano/Pano'
 import { screenToView, viewToScreen } from './components/projection'
 import Overlay from './components/hotspot/Overlay'
 import { sceneMap } from './components/tour'
-import type { SceneSpec, Hotspot, CameraPosition, Direction, SphereOptions, Level, LoadHooks, TileSource } from './Types'
+import type { SceneSpec, Hotspot, Polygon, CameraPosition, Direction, SphereOptions, Level, LoadHooks, TileSource } from './Types'
 
 export class Avansel {
   readonly loop: Loop
@@ -66,8 +66,12 @@ export class Avansel {
         this.updateLimits()
         this.catalog = catalog
         this.sceneId = scene?.id ?? null
+        if (!scene && this.controls.fov < this.controls.fovMin) {
+          this.controls.setView({fov:this.controls.fovMin})
+        }
         if (scene) {
           this.controls.setView({lat:0,lng:90,fov:70,...scene.view})
+          for (const area of scene.polygons) this.overlay.addPolygon(area)
           for (const marker of scene.hotspots) this.overlay.add(marker)
         }
         this.render()
@@ -125,6 +129,20 @@ export class Avansel {
   }
 
   removeHotspot(id: string) { this.overlay.remove(id); return this }
+
+  addPolygon(area: Polygon) {
+    if (area.target && !this.catalog.has(area.target)) throw new Error('Unknown target: ' + area.target)
+    this.overlay.addPolygon(area)
+    return this
+  }
+
+  updatePolygon(id: string, changes: Partial<Polygon>) {
+    if (changes.target && !this.catalog.has(changes.target)) throw new Error('Unknown target: ' + changes.target)
+    this.overlay.updatePolygon(id, changes)
+    return this
+  }
+
+  removePolygon(id: string) { this.overlay.removePolygon(id); return this }
 
   getView() { return this.controls.position() }
 

@@ -29157,6 +29157,27 @@ class Sphere {
     }
 }
 
+// Clip in world space before projecting. Interpolate face UVs at every cut.
+function clip(points, frustum) {
+    for (const plane of frustum.planes) {
+        const polygon = [];
+        for (let i = 0; i < points.length; i++) {
+            const a = points[i], b = points[(i + 1) % points.length];
+            const da = plane.distanceToPoint(a.p), db = plane.distanceToPoint(b.p);
+            if (da >= 0)
+                polygon.push(a);
+            if ((da < 0) !== (db < 0)) {
+                const t = da / (da - db);
+                polygon.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, p: a.p.clone().lerp(b.p, t) });
+            }
+        }
+        if (!polygon.length)
+            return [];
+        points = polygon;
+    }
+    return points;
+}
+
 const q = Math.PI / 2;
 const rotations = {
     f: [0, 2 * q, 0], b: [0, 0, 0], l: [0, -q, 0], r: [0, q, 0],
@@ -29174,25 +29195,11 @@ function createSide(side, level) {
 // so even a sliver at a cube seam maps to the correct high-resolution tiles.
 function faceBounds(group, level, frustum) {
     const size = pano.tileBase + pano.maxLevels - level;
-    let points = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => ({
+    const points = clip([[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => ({
         x, y, p: new Vector3((x - .5) * size, (.5 - y) * size, 0).applyMatrix4(group.matrix)
-    }));
-    for (const plane of frustum.planes) {
-        const polygon = [];
-        for (let i = 0; i < points.length; i++) {
-            const a = points[i], b = points[(i + 1) % points.length];
-            const da = plane.distanceToPoint(a.p), db = plane.distanceToPoint(b.p);
-            if (da >= 0)
-                polygon.push(a);
-            if ((da < 0) !== (db < 0)) {
-                const t = da / (da - db);
-                polygon.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, p: a.p.clone().lerp(b.p, t) });
-            }
-        }
-        if (!polygon.length)
-            return null;
-        points = polygon;
-    }
+    })), frustum);
+    if (!points.length)
+        return null;
     const range = (k) => {
         const values = points.map(p => p[k]);
         return { min: Math.min(...values), max: Math.max(...values) };
@@ -29374,17 +29381,62 @@ function viewToScreen(camera, rect, direction) {
     };
 }
 
+function copyPolygon(data) {
+    if (!data.id || !data.label || !Array.isArray(data.vertices) || data.vertices.length < 3 ||
+        !data.vertices.every(p => Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 && Number.isFinite(p.lng))) {
+        throw new TypeError('Each polygon needs an id, label and at least three valid directions');
+    }
+    return { ...data, vertices: data.vertices.map(p => ({ ...p })) };
+}
+// Project unit directions, rather than interpolating longitude at the 0° seam.
+function projectPolygon(camera, vertices) {
+    const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const points = vertices.map(({ lat, lng }) => {
+        const { x, y, z } = latLngToPos(lat, lng);
+        return { x: 0, y: 0, p: new Vector3(x, y, z) };
+    });
+    return clip(points, frustum).map(({ p }) => {
+        const { x, y } = p.clone().project(camera);
+        return { x: (1 + x) / 2, y: (1 - y) / 2 };
+    });
+}
+function contains(points, x, y) {
+    let inside = false;
+    for (let i = 0; i < points.length; i++) {
+        const a = points[i], b = points[(i + 1) % points.length];
+        if ((a.y > y) !== (b.y > y) && x < a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y))
+            inside = !inside;
+    }
+    return inside;
+}
+
 function validateHotspot(marker) {
     if (!marker.id || !marker.label || !Number.isFinite(marker.lat) ||
         Math.abs(marker.lat) > 90 || !Number.isFinite(marker.lng))
         throw new TypeError('Each hotspot needs an id, label and valid lat/lng');
 }
+const svgNS = 'http://www.w3.org/2000/svg';
 class Overlay {
     constructor(viewer) {
         this.viewer = viewer;
+        this.svg = document.createElementNS(svgNS, 'svg');
+        this.areas = new Map();
         this.root = document.createElement('div');
         this.markers = new Map();
+        // Let the canvas own pointer gestures so dragging across an area still rotates.
+        this.hitTest = (event) => {
+            if (!this.areas.size)
+                return;
+            const { left, top, width, height } = this.root.getBoundingClientRect();
+            const x = (event.detail.clientX - left) / width, y = (event.detail.clientY - top) / height;
+            for (const item of [...this.areas.values()].reverse()) {
+                if (contains(item.points, x, y))
+                    return this.activate(item);
+            }
+        };
         this.draw = () => {
+            for (const item of this.areas.values())
+                this.drawArea(item);
             if (!this.markers.size)
                 return;
             const rect = this.root.getBoundingClientRect();
@@ -29404,7 +29456,12 @@ class Overlay {
         }
         this.root.className = 'avansel-overlay';
         this.root.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none';
+        this.svg.setAttribute('viewBox', '0 0 1 1');
+        this.svg.setAttribute('preserveAspectRatio', 'none');
+        this.svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+        this.root.append(this.svg);
         host.append(this.root);
+        viewer.canvas.addEventListener('panoClick', this.hitTest);
         viewer.canvas.addEventListener('viewChanged', this.draw);
     }
     add(marker) {
@@ -29443,11 +29500,66 @@ class Overlay {
         this.markers.get(id)?.button.remove();
         this.markers.delete(id);
     }
+    addPolygon(area) {
+        const data = copyPolygon(area);
+        if (this.areas.has(data.id))
+            throw new Error('Duplicate polygon id: ' + data.id);
+        const shape = document.createElementNS(svgNS, 'polygon');
+        shape.setAttribute('class', 'avansel-polygon');
+        shape.setAttribute('data-id', data.id);
+        shape.setAttribute('fill', '#22d3ee');
+        shape.setAttribute('fill-opacity', '.24');
+        shape.setAttribute('fill-rule', 'evenodd');
+        shape.setAttribute('stroke', '#67e8f9');
+        shape.setAttribute('stroke-width', '2');
+        shape.setAttribute('vector-effect', 'non-scaling-stroke');
+        shape.setAttribute('role', 'button');
+        shape.setAttribute('tabindex', '0');
+        const item = { data, shape, points: [] };
+        shape.addEventListener('keydown', e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                if (!e.repeat)
+                    this.activate(item);
+            }
+        });
+        shape.addEventListener('click', () => this.activate(item));
+        this.areas.set(data.id, item);
+        this.svg.append(shape);
+        this.drawArea(item);
+    }
+    updatePolygon(id, changes) {
+        const item = this.areas.get(id);
+        if (!item)
+            throw new Error('Unknown polygon: ' + id);
+        item.data = copyPolygon({ ...item.data, ...changes, id });
+        this.drawArea(item);
+    }
+    removePolygon(id) {
+        this.areas.get(id)?.shape.remove();
+        this.areas.delete(id);
+    }
+    activate(item) {
+        const { id, target } = item.data;
+        const detail = { id, target, sceneId: this.viewer.getSceneId() };
+        const navigate = this.viewer.canvas.dispatchEvent(new CustomEvent('polygonClick', { detail, cancelable: true }));
+        if (navigate && target && this.areas.get(id) === item)
+            this.viewer.goToScene(target);
+    }
+    drawArea(item) {
+        item.points = projectPolygon(this.viewer.camera.get(), item.data.vertices);
+        item.shape.setAttribute('aria-label', item.data.label);
+        item.shape.style.display = item.points.length < 3 ? 'none' : '';
+        item.shape.setAttribute('points', item.points.map(p => p.x + ',' + p.y).join(' '));
+    }
     clear() {
         this.markers.clear();
-        this.root.replaceChildren();
+        this.areas.clear();
+        this.svg.replaceChildren();
+        this.root.replaceChildren(this.svg);
     }
     destroy() {
+        this.viewer.canvas.removeEventListener('panoClick', this.hitTest);
         this.viewer.canvas.removeEventListener('viewChanged', this.draw);
         this.clear();
         this.root.remove();
@@ -29474,10 +29586,13 @@ function sceneMap(scenes) {
             ids.add(marker.id);
             return { ...marker };
         });
-        map.set(scene.id, { ...scene, view: { ...scene.view }, hotspots });
+        const polygons = (scene.polygons ?? []).map(copyPolygon);
+        if (new Set(polygons.map(p => p.id)).size !== polygons.length)
+            throw new Error('Duplicate polygon id');
+        map.set(scene.id, { ...scene, view: { ...scene.view }, hotspots, polygons });
     }
     for (const scene of map.values())
-        for (const marker of scene.hotspots) {
+        for (const marker of [...scene.hotspots, ...scene.polygons]) {
             if (marker.target && !map.has(marker.target))
                 throw new Error('Unknown target: ' + marker.target);
         }
@@ -29531,8 +29646,13 @@ class Avansel {
                 this.updateLimits();
                 this.catalog = catalog;
                 this.sceneId = scene?.id ?? null;
+                if (!scene && this.controls.fov < this.controls.fovMin) {
+                    this.controls.setView({ fov: this.controls.fovMin });
+                }
                 if (scene) {
                     this.controls.setView({ lat: 0, lng: 90, fov: 70, ...scene.view });
+                    for (const area of scene.polygons)
+                        this.overlay.addPolygon(area);
                     for (const marker of scene.hotspots)
                         this.overlay.add(marker);
                 }
@@ -29590,6 +29710,19 @@ class Avansel {
         return this;
     }
     removeHotspot(id) { this.overlay.remove(id); return this; }
+    addPolygon(area) {
+        if (area.target && !this.catalog.has(area.target))
+            throw new Error('Unknown target: ' + area.target);
+        this.overlay.addPolygon(area);
+        return this;
+    }
+    updatePolygon(id, changes) {
+        if (changes.target && !this.catalog.has(changes.target))
+            throw new Error('Unknown target: ' + changes.target);
+        this.overlay.updatePolygon(id, changes);
+        return this;
+    }
+    removePolygon(id) { this.overlay.removePolygon(id); return this; }
     getView() { return this.controls.position(); }
     setView(view, smooth = false) {
         this.controls.setView(view, smooth);

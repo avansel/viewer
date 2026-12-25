@@ -1,6 +1,6 @@
 {
   "name": "avansel",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Interactive spherical and multiresolution panorama viewer for the web",
   "keywords": [
     "threejs",
@@ -14,7 +14,10 @@
   "type": "module",
   "module": "./build/avansel.js",
   "exports": {
-    ".": "./build/avansel.js"
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./build/avansel.js"
+    }
   },
   "homepage": "https://avansel.github.io",
   "repository": {
@@ -63,6 +66,10 @@
   "files": [
     "build/avansel.js",
     "build/avansel.js.map",
-    "THREE-LICENSE.txt"
-  ]
+    "THREE-LICENSE.txt",
+    "index.d.ts",
+    "examples/convert.mjs",
+    "CHANGELOG.md"
+  ],
+  "types": "./index.d.ts"
 }
