@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- Cancel an active drag if a context menu interrupts it. Keep normal right-click behavior when idle.
+- Test a two-button drag, release outside the canvas and the next drag in Chromium and WebKit.
+
 ## 0.3.1
 
 - Refresh the getting started guide and link directly to live examples of tours, hotspots and polygons.

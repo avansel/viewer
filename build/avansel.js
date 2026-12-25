@@ -28959,6 +28959,13 @@ class Controls {
             if (this.isInteracting)
                 this.rebase();
         };
+        this.contextMenu = (event) => {
+            // A native menu can consume pointerup in WebKit. Leave ordinary right clicks alone.
+            if (!this.isInteracting)
+                return;
+            event.preventDefault();
+            this.reset();
+        };
         this.reset = () => {
             for (const id of this.pointers.keys()) {
                 if (this.canvas.hasPointerCapture(id))
@@ -28983,6 +28990,7 @@ class Controls {
         canvas.addEventListener('pointermove', this.move, options);
         canvas.addEventListener('pointerup', this.up, options);
         canvas.addEventListener('pointercancel', this.cancel, options);
+        canvas.addEventListener('contextmenu', this.contextMenu, options);
         canvas.addEventListener('lostpointercapture', this.cancel, options);
         canvas.addEventListener('wheel', this.wheel, { ...options, passive: false });
         window.addEventListener('blur', this.reset, options);
