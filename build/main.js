@@ -29374,12 +29374,124 @@ function viewToScreen(camera, rect, direction) {
     };
 }
 
+function validateHotspot(marker) {
+    if (!marker.id || !marker.label || !Number.isFinite(marker.lat) ||
+        Math.abs(marker.lat) > 90 || !Number.isFinite(marker.lng))
+        throw new TypeError('Each hotspot needs an id, label and valid lat/lng');
+}
+class Overlay {
+    constructor(viewer) {
+        this.viewer = viewer;
+        this.root = document.createElement('div');
+        this.markers = new Map();
+        this.draw = () => {
+            if (!this.markers.size)
+                return;
+            const rect = this.root.getBoundingClientRect();
+            for (const { data, button } of this.markers.values()) {
+                const point = this.viewer.viewToScreen(data);
+                button.hidden = !point.visible;
+                if (point.visible) {
+                    button.style.left = (point.x - rect.left) + 'px';
+                    button.style.top = (point.y - rect.top) + 'px';
+                }
+            }
+        };
+        const host = viewer.container;
+        if (getComputedStyle(host).position === 'static') {
+            this.previousPosition = host.style.position;
+            host.style.position = 'relative';
+        }
+        this.root.className = 'avansel-overlay';
+        this.root.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none';
+        host.append(this.root);
+        viewer.canvas.addEventListener('viewChanged', this.draw);
+    }
+    add(marker) {
+        validateHotspot(marker);
+        if (this.markers.has(marker.id))
+            throw new Error('Duplicate hotspot id: ' + marker.id);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'avansel-hotspot';
+        button.dataset.id = marker.id;
+        button.textContent = marker.label;
+        button.style.cssText = 'position:absolute;transform:translate(-50%,-50%);pointer-events:auto;touch-action:manipulation';
+        const item = { data: { ...marker }, button };
+        button.addEventListener('click', () => {
+            const { id, target } = item.data;
+            const detail = { id, target, sceneId: this.viewer.getSceneId() };
+            const navigate = this.viewer.canvas.dispatchEvent(new CustomEvent('hotspotClick', { detail, cancelable: true }));
+            if (navigate && target && this.markers.get(id) === item)
+                this.viewer.goToScene(target);
+        });
+        this.markers.set(marker.id, item);
+        this.root.append(button);
+        this.draw();
+    }
+    update(id, changes) {
+        const item = this.markers.get(id);
+        if (!item)
+            throw new Error('Unknown hotspot: ' + id);
+        const data = { ...item.data, ...changes, id };
+        validateHotspot(data);
+        item.data = data;
+        item.button.textContent = data.label;
+        this.draw();
+    }
+    remove(id) {
+        this.markers.get(id)?.button.remove();
+        this.markers.delete(id);
+    }
+    clear() {
+        this.markers.clear();
+        this.root.replaceChildren();
+    }
+    destroy() {
+        this.viewer.canvas.removeEventListener('viewChanged', this.draw);
+        this.clear();
+        this.root.remove();
+        const host = this.viewer.container;
+        if (this.previousPosition !== undefined && host.style.position === 'relative')
+            host.style.position = this.previousPosition;
+    }
+}
+
+function sceneMap(scenes) {
+    const map = new Map();
+    for (const scene of scenes) {
+        if (!scene.id || map.has(scene.id))
+            throw new Error('Each scene must have a unique id');
+        if (!scene.source || !['sphere', 'multires'].includes(scene.type))
+            throw new TypeError('Expected a sphere or multires source');
+        if (!Object.values(scene.view ?? {}).every(Number.isFinite))
+            throw new TypeError('Scene view must contain finite numbers');
+        const ids = new Set();
+        const hotspots = (scene.hotspots ?? []).map(marker => {
+            validateHotspot(marker);
+            if (ids.has(marker.id))
+                throw new Error('Duplicate hotspot id: ' + marker.id);
+            ids.add(marker.id);
+            return { ...marker };
+        });
+        map.set(scene.id, { ...scene, view: { ...scene.view }, hotspots });
+    }
+    for (const scene of map.values())
+        for (const marker of scene.hotspots) {
+            if (marker.target && !map.has(marker.target))
+                throw new Error('Unknown target: ' + marker.target);
+        }
+    return map;
+}
+
 class Avansel {
     constructor(container) {
         this.container = container;
         this.scene = new Scene();
         this.destroyed = false;
         this.sequence = 0;
+        this.catalog = new Map();
+        this.sceneId = null;
         this.updateLimits = () => {
             if (this.pano)
                 this.controls.fovMin = this.pano.minFov();
@@ -29393,39 +29505,54 @@ class Avansel {
         this.loop = new Loop(this.camera, this.scene, this.renderer);
         this.controls = new Controls(this.camera, this.canvas);
         this.loop.updatable.push(this.controls);
+        this.overlay = new Overlay(this);
         this.canvas.addEventListener('viewChanged', this.updateLimits);
         this.render();
     }
     // Stage a replacement without hiding the last good panorama.
-    load(make) {
+    load(make, scene, catalog = this.catalog) {
         if (this.destroyed)
             throw new Error('Viewer has been destroyed');
         this.pending?.dispose();
         this.pending = undefined;
-        this.lastRequest = make;
+        this.lastRequest = () => this.load(make, scene, catalog);
         const requestId = ++this.sequence;
         const next = make({
             ready: () => {
                 if (next !== this.pending)
                     return;
+                const previous = this.sceneId;
+                if (this.pano || scene)
+                    this.overlay.clear();
                 this.pano?.dispose();
                 this.pano = next;
                 this.pending = undefined;
                 this.scene.add(next.get());
                 this.updateLimits();
+                this.catalog = catalog;
+                this.sceneId = scene?.id ?? null;
+                if (scene) {
+                    this.controls.setView({ lat: 0, lng: 90, fov: 70, ...scene.view });
+                    for (const marker of scene.hotspots)
+                        this.overlay.add(marker);
+                }
                 this.render();
-                this.canvas.dispatchEvent(new CustomEvent('panoLoad', { detail: { requestId } }));
+                if (scene || previous)
+                    this.canvas.dispatchEvent(new CustomEvent('sceneChanged', {
+                        detail: { previous, id: this.sceneId, requestId }
+                    }));
+                this.canvas.dispatchEvent(new CustomEvent('panoLoad', { detail: { requestId, sceneId: scene?.id ?? null } }));
             },
             error: (url, fatal) => {
                 if (fatal && next === this.pending) {
                     next.dispose();
                     this.pending = undefined;
                 }
-                this.canvas.dispatchEvent(new CustomEvent('panoError', { detail: { url, fatal, requestId } }));
+                this.canvas.dispatchEvent(new CustomEvent('panoError', { detail: { url, fatal, requestId, sceneId: scene?.id ?? null } }));
             },
             detail: () => {
                 if (this.pano === next)
-                    this.canvas.dispatchEvent(new CustomEvent('panoDetail', { detail: { requestId } }));
+                    this.canvas.dispatchEvent(new CustomEvent('panoDetail', { detail: { requestId, sceneId: scene?.id ?? null } }));
             }
         });
         this.pending = next;
@@ -29434,8 +29561,35 @@ class Avansel {
     retry() {
         if (!this.lastRequest)
             throw new Error('No panorama to retry');
-        return this.load(this.lastRequest);
+        this.lastRequest();
+        return this;
     }
+    setScenes(scenes, start = scenes[0]?.id) {
+        return this.openScene(start, sceneMap(scenes));
+    }
+    goToScene(id) { return this.openScene(id, this.catalog); }
+    getSceneId() { return this.sceneId; }
+    openScene(id, catalog) {
+        const scene = catalog.get(id);
+        if (!scene)
+            throw new Error('Unknown scene: ' + id);
+        return this.load(hooks => scene.type === 'sphere'
+            ? new Sphere(scene.source, this.controls, hooks, scene.options ?? {})
+            : new Multires(scene.levels, scene.source, this.controls, hooks), scene, catalog);
+    }
+    addHotspot(marker) {
+        if (marker.target && !this.catalog.has(marker.target))
+            throw new Error('Unknown target: ' + marker.target);
+        this.overlay.add(marker);
+        return this;
+    }
+    updateHotspot(id, changes) {
+        if (changes.target && !this.catalog.has(changes.target))
+            throw new Error('Unknown target: ' + changes.target);
+        this.overlay.update(id, changes);
+        return this;
+    }
+    removeHotspot(id) { this.overlay.remove(id); return this; }
     getView() { return this.controls.position(); }
     setView(view, smooth = false) {
         this.controls.setView(view, smooth);
@@ -29481,6 +29635,8 @@ class Avansel {
         this.canvas.removeEventListener('viewChanged', this.updateLimits);
         this.resizer.destroy();
         this.controls.destroy();
+        this.overlay.destroy();
+        this.catalog.clear();
         this.pending?.dispose();
         this.pano?.dispose();
         this.pending = this.pano = undefined;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- Add tours with validated destinations, per-scene views and keyboard-accessible hotspots.
+- Support bidirectional sphere and tiled-scene navigation, cancellation, retry and rollback on failed loads.
+
 ## 0.1.0
 
 - Add getView(), setView(), screenToView(), viewToScreen(), retry() and request-scoped load, detail and error events.

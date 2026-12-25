@@ -9,3 +9,10 @@ export interface LoadHooks {
 }
 export type Direction = Pick<CameraPosition, 'lat' | 'lng'>
 export interface SphereOptions { align?: 'legacy' | 'center'; yawOffset?: number }
+export interface Hotspot extends Direction { id: string; label: string; target?: string }
+export type SceneSpec = {
+  id: string
+  view?: Partial<CameraPosition>
+  hotspots?: Hotspot[]
+} & ({type: 'sphere'; source: string; options?: SphereOptions}
+  | {type: 'multires'; source: TileSource; levels: Level[]})

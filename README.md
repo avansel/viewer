@@ -35,7 +35,7 @@ Documented and implemented today:
 - `stop()`
 - `destroy()`
 
-There are also internal helpers for hotspots and preview generation in the source tree, but they are not exposed as a stable public API in the current package.
+Use setScenes() to connect panoramas with clickable, keyboard-accessible hotspots.
 
 ## Installation
 
@@ -125,6 +125,22 @@ viewer.canvas.addEventListener('panoClick', ({detail}) => {
 All angles are degrees. Latitude increases upward. Longitude 90 faces the front cube face and 180 faces right. FOV is vertical. Screen coordinates use client pixels in the viewport. The ray includes normalized x, y and z. The reverse mapping returns x, y and visible.
 
 The default sphere orientation remains compatible with older projects. For a cube whose front face is the center of the JPEG, use `viewer.sphere(url, {align:'center'})`. Add `yawOffset` in degrees for other conversion conventions.
+
+### Tours and hotspots
+
+```js
+viewer.setScenes([
+  { id:'entry', type:'sphere', source:'/entry.jpg',
+    hotspots:[{ id:'forward', label:'Reception', lat:0, lng:90, target:'desk' }] },
+  { id:'desk', type:'sphere', source:'/desk.jpg', view:{lng:180},
+    hotspots:[{ id:'back', label:'Entrance', lat:0, lng:180, target:'entry' }] }
+], 'entry')
+```
+
+Call `goToScene(id)` to navigate or `getSceneId()` to read the displayed scene.
+A tiled scene uses `type:'multires'`, `levels` and a tile source. A sphere accepts `options`.
+Use `addHotspot(marker)`, `updateHotspot(id, changes)` or `removeHotspot(id)` on the active scene. Modify your scene definitions to persist edits across visits.
+Style the buttons via `.avansel-hotspot`. Listen to `hotspotClick` on the canvas and call `preventDefault()` to intercept navigation. `sceneChanged` reports the previous and new scene IDs after a successful switch. Failed navigation leaves the previous scene interactive.
 
 ## Multiresolution format
 

@@ -8,7 +8,9 @@ import Sphere from './components/pano/Sphere'
 import { Multires } from './components/pano/Multires'
 import type Pano from './components/pano/Pano'
 import { screenToView, viewToScreen } from './components/projection'
-import type { CameraPosition, Direction, SphereOptions, Level, LoadHooks, TileSource } from './Types'
+import Overlay from './components/hotspot/Overlay'
+import { sceneMap } from './components/tour'
+import type { SceneSpec, Hotspot, CameraPosition, Direction, SphereOptions, Level, LoadHooks, TileSource } from './Types'
 
 export class Avansel {
   readonly loop: Loop
@@ -22,7 +24,10 @@ export class Avansel {
   private pending?: Pano
   private destroyed = false
   private sequence = 0
-  private lastRequest?: (hooks: LoadHooks) => Pano
+  private lastRequest?: () => void
+  private catalog = new Map<string, SceneSpec>()
+  private sceneId: string | null = null
+  private overlay: Overlay
 
   constructor(readonly container: Element) {
     if (!container) throw new TypeError('A panorama container is required')
@@ -33,6 +38,7 @@ export class Avansel {
     this.loop = new Loop(this.camera, this.scene, this.renderer)
     this.controls = new Controls(this.camera, this.canvas)
     this.loop.updatable.push(this.controls)
+    this.overlay = new Overlay(this)
     this.canvas.addEventListener('viewChanged', this.updateLimits)
     this.render()
   }
@@ -42,32 +48,43 @@ export class Avansel {
   }
 
   // Stage a replacement without hiding the last good panorama.
-  private load(make: (hooks: LoadHooks) => Pano) {
+  private load(make: (hooks: LoadHooks) => Pano, scene?: SceneSpec, catalog = this.catalog) {
     if (this.destroyed) throw new Error('Viewer has been destroyed')
     this.pending?.dispose()
     this.pending = undefined
-    this.lastRequest = make
+    this.lastRequest = () => this.load(make, scene, catalog)
     const requestId = ++this.sequence
     const next = make({
       ready: () => {
         if (next !== this.pending) return
+        const previous = this.sceneId
+        if (this.pano || scene) this.overlay.clear()
         this.pano?.dispose()
         this.pano = next
         this.pending = undefined
         this.scene.add(next.get())
         this.updateLimits()
+        this.catalog = catalog
+        this.sceneId = scene?.id ?? null
+        if (scene) {
+          this.controls.setView({lat:0,lng:90,fov:70,...scene.view})
+          for (const marker of scene.hotspots) this.overlay.add(marker)
+        }
         this.render()
-        this.canvas.dispatchEvent(new CustomEvent('panoLoad', {detail:{ requestId }}))
+        if (scene || previous) this.canvas.dispatchEvent(new CustomEvent('sceneChanged', {
+          detail: {previous, id:this.sceneId, requestId}
+        }))
+        this.canvas.dispatchEvent(new CustomEvent('panoLoad', {detail:{ requestId, sceneId:scene?.id ?? null }}))
       },
       error: (url, fatal) => {
         if (fatal && next === this.pending) {
           next.dispose()
           this.pending = undefined
         }
-        this.canvas.dispatchEvent(new CustomEvent('panoError', {detail:{ url, fatal, requestId }}))
+        this.canvas.dispatchEvent(new CustomEvent('panoError', {detail:{ url, fatal, requestId, sceneId:scene?.id ?? null }}))
       },
       detail: () => {
-        if (this.pano === next) this.canvas.dispatchEvent(new CustomEvent('panoDetail', {detail:{ requestId }}))
+        if (this.pano === next) this.canvas.dispatchEvent(new CustomEvent('panoDetail', {detail:{ requestId, sceneId:scene?.id ?? null }}))
       }
     })
     this.pending = next
@@ -76,8 +93,38 @@ export class Avansel {
 
   retry() {
     if (!this.lastRequest) throw new Error('No panorama to retry')
-    return this.load(this.lastRequest)
+    this.lastRequest()
+    return this
   }
+
+  setScenes(scenes: SceneSpec[], start = scenes[0]?.id) {
+    return this.openScene(start, sceneMap(scenes))
+  }
+
+  goToScene(id: string) { return this.openScene(id, this.catalog) }
+  getSceneId() { return this.sceneId }
+
+  private openScene(id: string, catalog: Map<string, SceneSpec>) {
+    const scene = catalog.get(id)
+    if (!scene) throw new Error('Unknown scene: ' + id)
+    return this.load(hooks => scene.type === 'sphere'
+      ? new Sphere(scene.source, this.controls, hooks, scene.options ?? {})
+      : new Multires(scene.levels, scene.source, this.controls, hooks), scene, catalog)
+  }
+
+  addHotspot(marker: Hotspot) {
+    if (marker.target && !this.catalog.has(marker.target)) throw new Error('Unknown target: ' + marker.target)
+    this.overlay.add(marker)
+    return this
+  }
+
+  updateHotspot(id: string, changes: Partial<Hotspot>) {
+    if (changes.target && !this.catalog.has(changes.target)) throw new Error('Unknown target: ' + changes.target)
+    this.overlay.update(id, changes)
+    return this
+  }
+
+  removeHotspot(id: string) { this.overlay.remove(id); return this }
 
   getView() { return this.controls.position() }
 
@@ -129,6 +176,8 @@ export class Avansel {
     this.canvas.removeEventListener('viewChanged', this.updateLimits)
     this.resizer.destroy()
     this.controls.destroy()
+    this.overlay.destroy()
+    this.catalog.clear()
     this.pending?.dispose()
     this.pano?.dispose()
     this.pending = this.pano = undefined

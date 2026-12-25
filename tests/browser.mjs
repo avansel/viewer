@@ -87,6 +87,26 @@ for (const engine of [chromium, webkit]) {
     assert.equal(await p.evaluate(()=>v.pano.get().rotation.y),Math.PI/2)
     await p.evaluate(()=>{v.retry()})
     await until(()=>count.panoLoad===5)
+    await p.evaluate(()=>{v.setScenes([
+      {id:'one',type:'sphere',source:first,hotspots:[{id:'a',label:'Go',lat:0,lng:90,target:'two'}]},
+      {id:'two',type:'multires',levels:fx.levels(2),source:fx.tiles,view:{lng:180},hotspots:[{id:'b',label:'Back',lat:0,lng:180,target:'one'}]},
+      {id:'broken',type:'sphere',source:'/missing.jpg'}
+    ])})
+    await until(()=>v.getSceneId()==='one')
+    await p.getByRole('button',{name:'Go'}).click({timeout:4000})
+    await until(()=>v.getSceneId()==='two')
+    assert.equal(await p.evaluate(()=>v.getView().lng),180)
+    await p.getByRole('button',{name:'Back'}).tap({timeout:4000})
+    await until(()=>v.getSceneId()==='one')
+    await p.evaluate(()=>{v.goToScene('broken')})
+    await until(()=>count.panoError===2)
+    assert.equal(await p.evaluate(()=>v.getSceneId()),'one')
+    assert.equal(await p.evaluate(()=>count.hotspotClick),2)
+    assert.equal(await p.evaluate(()=>count.sceneChanged),3)
+    await p.evaluate(()=>{v.updateHotspot('a',{label:'New label',lng:270})})
+    assert(await p.locator('.avansel-hotspot').isHidden())
+    await p.evaluate(()=>{v.removeHotspot('a').addHotspot({id:'text',label:'<b>Title</b>',lat:0,lng:90})})
+    assert.equal(await p.locator('.avansel-hotspot').textContent(),'<b>Title</b>')
     assert.equal(await p.evaluate(()=>{v.destroy();v.destroy();return host.childElementCount}),0)
     assert.deepEqual(errors,[])
     console.log(engine.name(),'passed',memory)
