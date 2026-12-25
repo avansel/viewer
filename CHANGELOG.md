@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Add typed scalar and numeric record tweens with 13 easing presets, custom interpolation and independent target channels.
+- Animate camera views with explicit timing and direction. Preserve drag smoothing and let manual input interrupt the camera.
+- Cover animation, hotspot projection, scene changes and input in Chromium, Firefox and WebKit.
+
 ## 0.3.2
 
 - Cancel an active drag if a context menu interrupts it. Keep normal right-click behavior when idle.

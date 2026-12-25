@@ -1,20 +1,28 @@
 import { strict as assert } from 'node:assert'
 import { resolve } from 'node:path'
-import { chromium, webkit } from 'playwright'
+import { chromium, firefox, webkit } from 'playwright'
+import { animations } from './animation.mjs'
 
-for (const engine of [chromium, webkit]) {
-  const browser = await engine.launch(engine === chromium ? { args:['--enable-unsafe-swiftshader'] } : {})
+for (const engine of [chromium, firefox, webkit]) {
+  // On Linux, Firefox needs a display (Xvfb in CI) for software WebGL.
+  const browser = await engine.launch(engine === chromium ? {args:['--enable-unsafe-swiftshader']} :
+    engine === firefox && process.platform === 'linux' ?
+      {headless:false, firefoxUserPrefs:{'webgl.force-enabled':true}} : {})
+  console.log(engine.name(), browser.version())
   try {
-    const p = await browser.newPage({viewport:{width:1050,height:840},hasTouch:true})
+    // Firefox touch emulation suppresses mouse PointerEvents. Exercise touch separately.
+    const hasTouch = engine !== firefox
+    const p = await browser.newPage({viewport:{width:1050,height:840},hasTouch})
     const errors = []
     p.on('pageerror', e=>errors.push(e.message))
-    await p.route('**/*', r=>{
+    const serve = r=>{
       const path = new URL(r.request().url()).pathname
       if (path==='/test') return r.fulfill({contentType:'text/html',body:'<style>body{margin:0}</style><div id="p" style="width:480px;height:360px"></div>'})
       if (['/index.html','/build/avansel.js','/build/main.js','/examples/fixture.js'].includes(path))
         return r.fulfill({path:resolve('.'+path)})
       return r.fulfill({status:404,body:'no image'})
-    })
+    }
+    await p.route('**/*', serve)
     await p.goto('https://viewer.test/index.html')
     await p.waitForFunction(()=>document.querySelectorAll('canvas').length===4,null,{timeout:5000})
     await p.waitForTimeout(450)
@@ -37,7 +45,9 @@ for (const engine of [chromium, webkit]) {
     const until = fn => p.waitForFunction(fn,null,{timeout:5000})
     await until(()=>v.pano && v.renderer.get().info.memory.textures===1)
     await p.mouse.click(120,110)
-    await p.touchscreen.tap(120,110)
+    if (hasTouch) await p.touchscreen.tap(120,110)
+    else await p.mouse.click(120,110)
+    await until(()=>count.panoClick===2)
     assert.equal(await p.evaluate(()=>count.panoClick),2)
     await p.mouse.move(140,150)
     await p.mouse.down()
@@ -72,13 +82,17 @@ for (const engine of [chromium, webkit]) {
       const touch = (type, xs) => session.send('Input.dispatchTouchEvent',{
         type,touchPoints:xs.map((x,i)=>({x,y:140,id:i+1}))
       })
-      const fov = await p.evaluate(()=>v.getView().fov)
+      const fov = await p.evaluate(()=>{
+        window.pinch = v.animateView({lng:60},{duration:3})
+        return v.getView().fov
+      })
       await touch('touchStart',[140,240])
       await touch('touchMove',[90,290])
       await touch('touchEnd',[])
       await until(()=>!v.controls.isInteracting)
       assert(await p.evaluate(()=>v.getView().fov)<fov)
       assert.equal(await p.evaluate(()=>count.panoClick),2)
+      assert.equal(await p.evaluate(()=>pinch.state),'cancelled')
       await session.detach()
     }
     const before=await p.evaluate(()=>{v.withTween(true);return v.controls.position()})
@@ -91,7 +105,8 @@ for (const engine of [chromium, webkit]) {
     assert.equal(await p.evaluate(()=>v.pano.get().material.map.image.src===first),true)
     await p.evaluate(()=>{v.withTween(false).multires(fx.levels(16),fx.tiles)})
     await until(()=>v.pano.get().isGroup)
-    await p.evaluate(()=>{v.setView({lng:90,lat:0,fov:.002})})
+    await p.evaluate(()=>{window.deepZoom=v.animateView({lng:90,lat:0,fov:.002},{duration:.35})})
+    await until(()=>deepZoom.state==='completed')
     await until(()=>v.pano.get().getObjectByName('15-f-16384-16384')?.loaded)
     const deep = await p.evaluate(()=>v.pano.get().children.flatMap(g=>g.children.map(m=>m.name)))
     assert(deep.includes('15-f-16383-16383'))
@@ -124,16 +139,26 @@ for (const engine of [chromium, webkit]) {
     assert.equal(await p.evaluate(()=>v.pano.get().rotation.y),Math.PI/2)
     await p.evaluate(()=>{v.retry()})
     await until(()=>count.panoLoad===5)
+    await animations(p)
+    console.log(engine.name(), 'curves, camera, overlay channels and interruption passed')
     await p.evaluate(()=>{v.setScenes([
       {id:'one',type:'sphere',source:first,hotspots:[{id:'a',label:'Go',lat:0,lng:90,target:'two'}]},
       {id:'two',type:'multires',levels:fx.levels(2),source:fx.tiles,view:{lng:180},hotspots:[{id:'b',label:'Back',lat:0,lng:180,target:'one'}]},
       {id:'broken',type:'sphere',source:'/missing.jpg'}
     ])})
     await until(()=>v.getSceneId()==='one')
+    await p.evaluate(()=>{
+      window.leaving = v.animateView({lng:120},{duration:5, delay:3})
+      window.fade = v.animate(host.querySelector('.avansel-hotspot'), 'fade',
+        {from:0, to:1, duration:4, update:()=>{}})
+    })
     await p.getByRole('button',{name:'Go'}).click({timeout:4000})
     await until(()=>v.getSceneId()==='two')
+    assert.deepEqual(await p.evaluate(()=>[leaving.state,fade.state]), ['cancelled','cancelled'])
     assert.equal(await p.evaluate(()=>v.getView().lng),180)
-    await p.getByRole('button',{name:'Back'}).tap({timeout:4000})
+    const back = p.getByRole('button',{name:'Back'})
+    if (hasTouch) await back.tap({timeout:4000})
+    else await back.click({timeout:4000})
     await until(()=>v.getSceneId()==='one')
     await p.evaluate(()=>{v.goToScene('broken')})
     await until(()=>count.panoError===2)
@@ -163,7 +188,34 @@ for (const engine of [chromium, webkit]) {
     await until(()=>v.getSceneId()==='two')
     assert.equal(await p.locator('.avansel-polygon').count(),0)
     assert.equal(await p.evaluate(()=>count.polygonClick),2)
-    assert.equal(await p.evaluate(()=>{v.destroy();v.destroy();return host.childElementCount}),0)
+    assert.deepEqual(await p.evaluate(()=>{
+      const active = v.animateView({lng:45},{duration:1})
+      const pending = v.animate(host,'progress',{from:0,to:1,delay:1,duration:1,update:()=>{}})
+      v.destroy()
+      v.destroy()
+      return [host.childElementCount,active.state,pending.state]
+    }),[0,'cancelled','cancelled'])
+    await p.close()
+    const touch = await browser.newPage({viewport:{width:390,height:844},hasTouch:true})
+    touch.on('pageerror', e=>errors.push(e.message))
+    await touch.route('**/*', serve)
+    await touch.goto('https://viewer.test/test')
+    await touch.evaluate(async()=>{
+      const {Avansel} = await import('/build/avansel.js')
+      const host = document.querySelector('#p')
+      host.style.cssText = 'width:100vw;height:100vh'
+      window.v = new Avansel(host).start()
+      window.taps = 0
+      v.canvas.addEventListener('panoClick',()=>taps++)
+    })
+    for (const [width,height] of [[390,844],[844,390]]) {
+      await touch.setViewportSize({width,height})
+      await touch.waitForFunction(w=>v.canvas.clientWidth===w,width)
+      await touch.evaluate(()=>{window.motion=v.animateView({lng:150},{duration:5})})
+      await touch.touchscreen.tap(120,110)
+      await touch.waitForFunction(()=>motion.state==='cancelled')
+    }
+    assert.equal(await touch.evaluate(()=>{v.destroy();return taps}),2)
     assert.deepEqual(errors,[])
     console.log(engine.name(),'passed',memory)
   } finally {await browser.close()}
