@@ -7,7 +7,8 @@ import Scene from './components/Scene'
 import Sphere from './components/pano/Sphere'
 import { Multires } from './components/pano/Multires'
 import type Pano from './components/pano/Pano'
-import type { Level, LoadHooks, TileSource } from './Types'
+import { screenToView, viewToScreen } from './components/projection'
+import type { CameraPosition, Direction, SphereOptions, Level, LoadHooks, TileSource } from './Types'
 
 export class Avansel {
   readonly loop: Loop
@@ -20,6 +21,8 @@ export class Avansel {
   pano?: Pano
   private pending?: Pano
   private destroyed = false
+  private sequence = 0
+  private lastRequest?: (hooks: LoadHooks) => Pano
 
   constructor(readonly container: Element) {
     if (!container) throw new TypeError('A panorama container is required')
@@ -43,6 +46,8 @@ export class Avansel {
     if (this.destroyed) throw new Error('Viewer has been destroyed')
     this.pending?.dispose()
     this.pending = undefined
+    this.lastRequest = make
+    const requestId = ++this.sequence
     const next = make({
       ready: () => {
         if (next !== this.pending) return
@@ -52,23 +57,47 @@ export class Avansel {
         this.scene.add(next.get())
         this.updateLimits()
         this.render()
+        this.canvas.dispatchEvent(new CustomEvent('panoLoad', {detail:{ requestId }}))
       },
       error: (url, fatal) => {
         if (fatal && next === this.pending) {
           next.dispose()
           this.pending = undefined
         }
-        this.canvas.dispatchEvent(new CustomEvent('panoError', {detail:{ url, fatal }}))
+        this.canvas.dispatchEvent(new CustomEvent('panoError', {detail:{ url, fatal, requestId }}))
       },
-      detail: () => {}
+      detail: () => {
+        if (this.pano === next) this.canvas.dispatchEvent(new CustomEvent('panoDetail', {detail:{ requestId }}))
+      }
     })
     this.pending = next
     return this
   }
 
-  sphere(source: string) {
+  retry() {
+    if (!this.lastRequest) throw new Error('No panorama to retry')
+    return this.load(this.lastRequest)
+  }
+
+  getView() { return this.controls.position() }
+
+  setView(view: Partial<CameraPosition>, smooth = false) {
+    this.controls.setView(view, smooth)
+    if (!smooth) this.render()
+    return this
+  }
+
+  screenToView(clientX: number, clientY: number) {
+    return screenToView(this.camera.get(), this.canvas.getBoundingClientRect(), clientX, clientY)
+  }
+
+  viewToScreen(direction: Direction) {
+    return viewToScreen(this.camera.get(), this.canvas.getBoundingClientRect(), direction)
+  }
+
+  sphere(source: string, options: SphereOptions = {}) {
     if (!source) throw new TypeError('A panorama URL is required')
-    return this.load(hooks => new Sphere(source, this.controls, hooks))
+    return this.load(hooks => new Sphere(source, this.controls, hooks, options))
   }
 
   multires(levels: Level[], source: TileSource) {
@@ -95,6 +124,7 @@ export class Avansel {
   destroy() {
     if (this.destroyed) return
     this.destroyed = true
+    this.lastRequest = undefined
     this.stop()
     this.canvas.removeEventListener('viewChanged', this.updateLimits)
     this.resizer.destroy()

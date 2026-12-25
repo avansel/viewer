@@ -44,6 +44,18 @@ export default class Controls {
     this.target = this.current()
   }
 
+  setView(view: Partial<CameraPosition>, smooth = false) {
+    const {lat = this.lat, lng = this.lng, fov = this.fov} = view
+    if (![lat,lng,fov].every(Number.isFinite)) throw new RangeError('View fields must be finite')
+    this.target = {
+      lat: normLat(lat),
+      lng: this.lng + normLng(lng - this.lng + 180) - 180,
+      fov: MathUtils.clamp(fov, this.fovMin, this.fovMax)
+    }
+    if (!smooth || !this.tween) this.apply(1)
+    if (this.isInteracting) this.rebase()
+  }
+
   private rebase() {
     const [a, b] = this.pointers.values()
     this.start = this.current()

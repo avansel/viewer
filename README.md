@@ -110,6 +110,22 @@ Disposes pending images, scene resources, input listeners, resize observers and 
 
 Repeated calls to `sphere` or `multires` stage a replacement. The current panorama stays visible until the next sphere or the full fallback level is loaded. A newer request cancels the previous pending request. Listen for `panoError` on the canvas for failed URLs. Its detail contains `url` and `fatal`. Failure of a detail tile keeps the base layer visible.
 
+### View and orientation
+
+```js
+viewer.setView({ lat: 10, lng: 135, fov: 65 }) // instant
+viewer.setView({ lng: 350 }, true) // shortest animated turn while running
+const { lat, lng, fov } = viewer.getView()
+viewer.canvas.addEventListener('panoClick', ({detail}) => {
+  const direction = viewer.screenToView(detail.clientX, detail.clientY)
+  console.log(direction, viewer.viewToScreen(direction))
+})
+```
+
+All angles are degrees. Latitude increases upward. Longitude 90 faces the front cube face and 180 faces right. FOV is vertical. Screen coordinates use client pixels in the viewport. The ray includes normalized x, y and z. The reverse mapping returns x, y and visible.
+
+The default sphere orientation remains compatible with older projects. For a cube whose front face is the center of the JPEG, use `viewer.sphere(url, {align:'center'})`. Add `yawOffset` in degrees for other conversion conventions.
+
 ## Multiresolution format
 
 The multires mode expects an array of level definitions:
@@ -147,6 +163,14 @@ Avansel recalculates the visible faces and tiles when camera position or FOV cha
 ## Events
 
 The viewer dispatches custom events from the internal canvas element.
+
+### Panorama events
+
+- `panoLoad` fires after the first frame of a new sphere or complete fallback cube.
+- `panoDetail` reports that the current set of visible detail tiles is ready. It can fire again after movement.
+- `panoError` includes the failed URL and a fatal flag. Use `viewer.retry()` to request the most recent panorama again.
+
+Each event carries `detail.requestId`. Subscribe before loading. An interrupted request is discarded.
 
 ### `cameraMove`
 

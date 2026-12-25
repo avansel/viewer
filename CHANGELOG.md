@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0
+
+- Add getView(), setView(), screenToView(), viewToScreen(), retry() and request-scoped load, detail and error events.
+- Support center-aligned JPEGs and yaw offsets without rotating legacy projects.
+
 ## 0.0.18
 
 - Correct case-sensitive imports and validate the build on Linux.

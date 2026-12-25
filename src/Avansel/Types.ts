@@ -7,3 +7,5 @@ export interface LoadHooks {
   error: (url: string, fatal: boolean) => void
   detail: () => void
 }
+export type Direction = Pick<CameraPosition, 'lat' | 'lng'>
+export interface SphereOptions { align?: 'legacy' | 'center'; yawOffset?: number }

@@ -1,17 +1,20 @@
 import { SphereGeometry, Mesh, MeshBasicMaterial, Texture } from 'three'
 import { pano } from '../../config.json'
 import type Controls from '../../systems/Controls'
-import type { LoadHooks } from '../../Types'
+import type { LoadHooks, SphereOptions } from '../../Types'
 
 export default class Sphere {
   private image = new Image()
   private instance: Mesh<SphereGeometry, MeshBasicMaterial>
 
-  constructor(source: string, private controls: Controls, hooks: LoadHooks) {
+  constructor(source: string, private controls: Controls, hooks: LoadHooks, options: SphereOptions) {
     const geometry = new SphereGeometry(pano.tileBase, 64, 64)
     geometry.scale(-1, 1, 1)
     const map = new Texture()
     this.instance = new Mesh(geometry, new MeshBasicMaterial({ map }))
+    const offset = options.yawOffset ?? 0
+    if (!Number.isFinite(offset)) throw new RangeError('yawOffset must be finite')
+    this.instance.rotation.y = ((options.align === 'center' ? 90 : 0) + offset) * Math.PI / 180
     this.image.crossOrigin = 'anonymous'
     this.image.onload = () => {
       map.image = this.image

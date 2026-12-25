@@ -28860,6 +28860,16 @@ class Loop {
 }
 
 const sides = ['f', 'b', 'l', 'r', 'u', 'd'];
+const latLngToPos = (lat, lng) => {
+    const phi = MathUtils.degToRad(90 - lat);
+    const theta = MathUtils.degToRad(lng);
+    const radius = 50;
+    let pos = { x: 0, y: 0, z: 0 };
+    pos.x = radius * Math.sin(phi) * Math.cos(theta);
+    pos.y = radius * Math.cos(phi);
+    pos.z = radius * Math.sin(phi) * Math.sin(theta);
+    return pos;
+};
 // Work in image pixels until the last step. At level 15 a rounded world-space
 // tile width would select a different column thousands of pixels away.
 function tilesFor(level, { tileSize, size }, bounds) {
@@ -28985,6 +28995,20 @@ class Controls {
         this.tween = enabled;
         this.target = this.current();
     }
+    setView(view, smooth = false) {
+        const { lat = this.lat, lng = this.lng, fov = this.fov } = view;
+        if (![lat, lng, fov].every(Number.isFinite))
+            throw new RangeError('View fields must be finite');
+        this.target = {
+            lat: normLat(lat),
+            lng: this.lng + normLng(lng - this.lng + 180) - 180,
+            fov: MathUtils.clamp(fov, this.fovMin, this.fovMax)
+        };
+        if (!smooth || !this.tween)
+            this.apply(1);
+        if (this.isInteracting)
+            this.rebase();
+    }
     rebase() {
         const [a, b] = this.pointers.values();
         this.start = this.current();
@@ -29094,13 +29118,17 @@ class Scene {
 }
 
 class Sphere {
-    constructor(source, controls, hooks) {
+    constructor(source, controls, hooks, options) {
         this.controls = controls;
         this.image = new Image();
         const geometry = new SphereGeometry(pano.tileBase, 64, 64);
         geometry.scale(-1, 1, 1);
         const map = new Texture();
         this.instance = new Mesh(geometry, new MeshBasicMaterial({ map }));
+        const offset = options.yawOffset ?? 0;
+        if (!Number.isFinite(offset))
+            throw new RangeError('yawOffset must be finite');
+        this.instance.rotation.y = ((options.align === 'center' ? 90 : 0) + offset) * Math.PI / 180;
         this.image.crossOrigin = 'anonymous';
         this.image.onload = () => {
             map.image = this.image;
@@ -29323,11 +29351,33 @@ class Multires {
     }
 }
 
+function screenToView(camera, rect, x, y) {
+    if (!rect.width || !rect.height)
+        throw new RangeError('The panorama has no visible area');
+    const ray = new Vector3(2 * (x - rect.left) / rect.width - 1, 1 - 2 * (y - rect.top) / rect.height, .5).unproject(camera).sub(camera.position).normalize();
+    return {
+        lat: MathUtils.radToDeg(Math.asin(MathUtils.clamp(ray.y, -1, 1))),
+        lng: normLng(MathUtils.radToDeg(Math.atan2(ray.z, ray.x))),
+        x: ray.x, y: ray.y, z: ray.z
+    };
+}
+function viewToScreen(camera, rect, direction) {
+    const { x, y, z } = latLngToPos(direction.lat, direction.lng);
+    const point = new Vector3(x, y, z).project(camera);
+    return {
+        x: rect.left + (point.x + 1) * rect.width / 2,
+        y: rect.top + (1 - point.y) * rect.height / 2,
+        visible: rect.width > 0 && rect.height > 0 &&
+            Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1 && Math.abs(point.z) <= 1
+    };
+}
+
 class Avansel {
     constructor(container) {
         this.container = container;
         this.scene = new Scene();
         this.destroyed = false;
+        this.sequence = 0;
         this.updateLimits = () => {
             if (this.pano)
                 this.controls.fovMin = this.pano.minFov();
@@ -29350,6 +29400,8 @@ class Avansel {
             throw new Error('Viewer has been destroyed');
         this.pending?.dispose();
         this.pending = undefined;
+        this.lastRequest = make;
+        const requestId = ++this.sequence;
         const next = make({
             ready: () => {
                 if (next !== this.pending)
@@ -29360,23 +29412,45 @@ class Avansel {
                 this.scene.add(next.get());
                 this.updateLimits();
                 this.render();
+                this.canvas.dispatchEvent(new CustomEvent('panoLoad', { detail: { requestId } }));
             },
             error: (url, fatal) => {
                 if (fatal && next === this.pending) {
                     next.dispose();
                     this.pending = undefined;
                 }
-                this.canvas.dispatchEvent(new CustomEvent('panoError', { detail: { url, fatal } }));
+                this.canvas.dispatchEvent(new CustomEvent('panoError', { detail: { url, fatal, requestId } }));
             },
-            detail: () => { }
+            detail: () => {
+                if (this.pano === next)
+                    this.canvas.dispatchEvent(new CustomEvent('panoDetail', { detail: { requestId } }));
+            }
         });
         this.pending = next;
         return this;
     }
-    sphere(source) {
+    retry() {
+        if (!this.lastRequest)
+            throw new Error('No panorama to retry');
+        return this.load(this.lastRequest);
+    }
+    getView() { return this.controls.position(); }
+    setView(view, smooth = false) {
+        this.controls.setView(view, smooth);
+        if (!smooth)
+            this.render();
+        return this;
+    }
+    screenToView(clientX, clientY) {
+        return screenToView(this.camera.get(), this.canvas.getBoundingClientRect(), clientX, clientY);
+    }
+    viewToScreen(direction) {
+        return viewToScreen(this.camera.get(), this.canvas.getBoundingClientRect(), direction);
+    }
+    sphere(source, options = {}) {
         if (!source)
             throw new TypeError('A panorama URL is required');
-        return this.load(hooks => new Sphere(source, this.controls, hooks));
+        return this.load(hooks => new Sphere(source, this.controls, hooks, options));
     }
     multires(levels, source) {
         return this.load(hooks => new Multires(levels, source, this.controls, hooks));
@@ -29400,6 +29474,7 @@ class Avansel {
         if (this.destroyed)
             return;
         this.destroyed = true;
+        this.lastRequest = undefined;
         this.stop();
         this.canvas.removeEventListener('viewChanged', this.updateLimits);
         this.resizer.destroy();
