@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- Refresh the getting started guide and link directly to live examples of tours, hotspots and polygons.
+- Update partner links and remove obsolete funding metadata. The viewer runtime is unchanged.
+
 ## 0.3.0
 
 - Draw interactive spherical polygons with clipping across the longitude seam and viewport edges. Support touch, mouse and keyboard navigation.
