@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Avansel · Настройка движения</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/lab.css">
+<script type="module" src="/lab.js"></script>
+</head>
+<body>
+<main id="pano" aria-label="Панорама"></main>
+<div id="loading" role="status">Загрузка панорамы…</div>
+<header>
+  <div class="brand glass"><img src="/icon.svg" alt="" width="29" height="29"><b>Avansel</b><span>Локальный тест</span></div>
+  <div class="views glass" role="group" aria-label="Панорама">
+    <button type="button" data-scene="park" aria-pressed="true"><img src="/tn-park.jpg" alt="">Парк</button>
+    <button type="button" data-scene="canyon"><img src="/tn-canyon.jpg" alt="">Каньон</button>
+    <button type="button" data-scene="bay"><img src="/tn-bay.jpg" alt="">Гавань</button>
+  </div>
+</header>
+<div class="tools glass">
+  <button type="button" id="plus" aria-label="Приблизить" title="Приблизить">+</button>
+  <button type="button" id="minus" aria-label="Отдалить" title="Отдалить">−</button>
+  <button type="button" id="reset" aria-label="Исходный ракурс" title="Исходный ракурс (R)">
+    <svg viewBox="0 0 24 24"><path d="M3 4v6h6m-6 0a9 9 0 1 1 1 7"/></svg>
+  </button>
+  <button type="button" id="hide" title="Скрыть панель (H)" aria-label="Скрыть панель" aria-pressed="false">
+    <svg viewBox="0 0 24 24"><path d="M4 8h6m4 0h6M4 16h11m4 0h1"/><circle cx="12" cy="8" r="2"/><circle cx="17" cy="16" r="2"/></svg>
+  </button>
+</div>
+<section id="panel" class="glass" aria-label="Настройка движения">
+  <div class="row top"><h1>Движение панорамы</h1><span id="state">Покой</span></div>
+  <div id="modes" role="group" aria-label="Вариант движения">
+    <button data-mode="1"><kbd>1</kbd>Сейчас</button>
+    <button data-mode="2"><kbd>2</kbd>Короткий</button>
+    <button data-mode="3" aria-pressed="true"><kbd>3</kbd>Баланс</button>
+    <button data-mode="4"><kbd>4</kbd>Длинный</button>
+  </div>
+  <div class="adjust">
+    <label><span>Чувствительность<output id="gainOut"></output></span><input type="range" id="gain" min="65" max="145" step="5" value="100"></label>
+    <label><span>Затухание до 10% скорости<output id="decayOut"></output></span><input type="range" id="decay" min="0" max="1000" step="20" value="360"></label>
+  </div>
+  <div class="row help"><span id="caption">Потяните мышью и отпустите.</span><small>R · вернуть вид　 H · скрыть панель</small></div>
+  <div class="row bottom">
+    <button type="button" id="throw" title="Один и тот же поворот с исходного ракурса (T)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8Z"/></svg>Тестовый бросок<kbd aria-hidden="true">T</kbd></button>
+    <output id="travel" aria-live="off" title="Поворот панорамы после отпускания мыши">Выбег —</output>
+    <button id="copy" type="button"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M16 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></svg><span>Скопировать выбор</span></button>
+  </div>
+  <input id="selection" type="text" readonly hidden aria-label="Выбранный вариант">
+</section>
+</body>
+</html>
