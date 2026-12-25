@@ -1,0 +1,84 @@
+import { strict as assert } from 'node:assert'
+import { resolve } from 'node:path'
+import { chromium, webkit } from 'playwright'
+
+for (const engine of [chromium, webkit]) {
+  const browser = await engine.launch(engine === chromium ? { args:['--enable-unsafe-swiftshader'] } : {})
+  try {
+    const p = await browser.newPage({viewport:{width:1050,height:840},hasTouch:true})
+    const errors = []
+    p.on('pageerror', e=>errors.push(e.message))
+    await p.route('**/*', r=>{
+      const path = new URL(r.request().url()).pathname
+      if (path==='/test') return r.fulfill({contentType:'text/html',body:'<style>body{margin:0}</style><div id="p" style="width:480px;height:360px"></div>'})
+      if (['/index.html','/build/avansel.js','/build/main.js','/examples/fixture.js'].includes(path))
+        return r.fulfill({path:resolve('.'+path)})
+      return r.fulfill({status:404,body:'no image'})
+    })
+    await p.goto('https://viewer.test/index.html')
+    await p.waitForFunction(()=>document.querySelectorAll('canvas').length===4,null,{timeout:5000})
+    await p.waitForTimeout(450)
+    assert.deepEqual(errors, [])
+    await p.goto('https://viewer.test/test')
+    await p.evaluate(async()=>{
+      const {Avansel}=await import('/build/avansel.js')
+      window.fx=await import('/examples/fixture.js')
+      window.host=document.querySelector('#p')
+      window.v=new Avansel(host).withTween(false).start()
+      window.count={}
+      for (const key of ['cameraMove','panoClick','fovChanged','panoError','panoLoad','panoDetail','sceneChanged','hotspotClick','polygonClick']) {
+        count[key]=0
+        v.canvas.addEventListener(key,()=>count[key]++)
+      }
+      v.canvas.addEventListener('wheel',()=>{},{passive:true})
+      window.first=fx.chart('first',2048,1024)
+      v.sphere(first)
+    })
+    const until = fn => p.waitForFunction(fn,null,{timeout:5000})
+    await until(()=>v.pano && v.renderer.get().info.memory.textures===1)
+    await p.mouse.click(120,110)
+    await p.touchscreen.tap(120,110)
+    assert.equal(await p.evaluate(()=>count.panoClick),2)
+    await p.mouse.move(140,150)
+    await p.mouse.down()
+    await p.mouse.move(690,180,{steps:6})
+    await p.mouse.up()
+    const moves = await p.evaluate(()=>count.cameraMove)
+    await p.mouse.move(150,110)
+    assert(moves>0)
+    assert.equal(await p.evaluate(()=>count.cameraMove),moves)
+    assert.equal(await p.evaluate(()=>count.panoClick),2)
+    await p.mouse.wheel(0,-190)
+    await until(()=>count.fovChanged>0 && v.controls.fov<70)
+    const before=await p.evaluate(()=>{v.withTween(true);return v.controls.position()})
+    await p.waitForTimeout(100)
+    assert.deepEqual(await p.evaluate(()=>v.controls.position()),before)
+    await p.evaluate(()=>host.style.width='330px')
+    await until(()=>v.canvas.clientWidth===330)
+    await p.evaluate(()=>{v.sphere('/missing.jpg')})
+    await until(()=>count.panoError===1)
+    assert.equal(await p.evaluate(()=>v.pano.get().material.map.image.src===first),true)
+    await p.evaluate(()=>{v.withTween(false).multires(fx.levels(16),fx.tiles)})
+    await until(()=>v.pano.get().isGroup)
+    for(let i=0;i<12;i++){
+      await p.mouse.move(300,150)
+      await p.mouse.down()
+      await p.mouse.move(35,150)
+      await p.mouse.up()
+    }
+    await p.waitForTimeout(250)
+    const memory=await p.evaluate(()=>({
+      textures:v.renderer.get().info.memory.textures,
+      meshes:v.pano.get().children.reduce((n,g)=>n+g.children.length,0),
+      objects:v.scene.get().children.length
+    }))
+    assert.equal(memory.objects,1)
+    assert(memory.textures>0 && memory.textures<=memory.meshes)
+    await p.evaluate(()=>{v.sphere(fx.chart('superseded',1024,512)).sphere(first)})
+    await until(()=>v.pano.get().isMesh && v.renderer.get().info.memory.textures===1)
+    assert.equal(await p.evaluate(()=>v.pano.get().material.map.image.src===first),true)
+    assert.equal(await p.evaluate(()=>{v.destroy();v.destroy();return host.childElementCount}),0)
+    assert.deepEqual(errors,[])
+    console.log(engine.name(),'passed',memory)
+  } finally {await browser.close()}
+}

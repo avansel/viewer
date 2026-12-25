@@ -33,6 +33,7 @@ Documented and implemented today:
 - `withTween(enabled)`
 - `start()`
 - `stop()`
+- `destroy()`
 
 There are also internal helpers for hotspots and preview generation in the source tree, but they are not exposed as a stable public API in the current package.
 
@@ -101,7 +102,13 @@ Returns the current viewer instance.
 
 ### `stop()`
 
-Stops the render loop.
+Pauses rendering. Use `start()` to resume.
+
+### `destroy()`
+
+Disposes pending images, scene resources, input listeners, resize observers and the renderer, and removes the canvas. Call this when unmounting. Repeated calls are safe.
+
+Repeated calls to `sphere` or `multires` stage a replacement. The current panorama stays visible until the next sphere or the full fallback level is loaded. A newer request cancels the previous pending request. Listen for `panoError` on the canvas for failed URLs. Its detail contains `url` and `fatal`. Failure of a detail tile keeps the base layer visible.
 
 ## Multiresolution format
 
@@ -163,7 +170,7 @@ Triggered when field of view changes.
 
 ### `panoClick`
 
-Triggered when the user clicks without dragging.
+Triggered on mouse release or tap without dragging.
 
 `detail` payload:
 
@@ -220,7 +227,7 @@ npm test
 - `npm run build`: builds the library and demo bundle with Rollup
 - `npm run dev`: runs Rollup in watch mode
 - `npm start`: starts the local Express demo server on port `3000`
-- `npm test`: runs unit tests with Vitest on port `3000`
+- `npm test`: runs the Vitest suite
 
 ### Local demo
 
@@ -233,70 +240,12 @@ The demo page shows:
 - 2 sphere panorama examples
 - 2 multires panorama examples
 
-## Testing existing functionality
+## Tests
 
-This repository does not currently include automated tests, so the existing functionality should be verified manually after changes.
-
-### Minimum regression checklist
-
-#### Build and startup
-
-- run `npm install`
-- run `npm run build`
-- run `npm start`
-- open the local demo page
-- confirm the page loads without console errors
-
-#### Sphere panorama
-
-- verify the first sphere panorama renders
-- drag with the mouse and confirm rotation works
-- use the mouse wheel and confirm zoom works
-- verify the second sphere panorama renders
-- confirm `withTween(false)` removes smooth interpolation behavior
-
-#### Multires panorama
-
-- verify each multires example renders
-- move the camera and confirm tiles load as the view changes
-- zoom in and confirm higher detail tiles appear
-- zoom out and confirm fallback or lower detail tiles remain visible
-- confirm no broken tile requests are produced for visible areas
-
-#### Resize behavior
-
-- resize the browser window
-- confirm the renderer resizes correctly
-- confirm the panorama remains interactive after resize
-
-#### Touch behavior
-
-- verify single-touch drag rotates the panorama
-- verify two-finger pinch changes FOV
-- verify touch interaction does not freeze after touch end
-
-#### Event behavior
-
-- attach listeners for `cameraMove`, `fovChanged`, and `panoClick`
-- confirm `cameraMove` fires during drag
-- confirm `fovChanged` fires during wheel zoom and pinch zoom
-- confirm `panoClick` fires only for click/tap without drag
-
-### Recommended next testing work
-
-If the project continues to grow, the next useful additions would be:
-
-- automated smoke tests for build output
-- browser-based interaction tests for sphere navigation
-- browser-based interaction tests for multires tile loading
-- event contract tests for `cameraMove`, `fovChanged`, and `panoClick`
-
-## Current limitations
-
-- no automated tests are included yet
-- the public API is intentionally small
-- hotspots, polygons, plugins, and preview helpers are not documented as stable public features in this package version
-- the package is focused on viewer runtime behavior, not authoring or tour editing
+Use Node.js 24 and run `npm ci`, `npm run typecheck`, `npm test` and `npm run build`.
+Install test browsers with `npx playwright install chromium webkit`, then run `npm run test:browser`.
+The demo generates its calibration images locally. No separate asset directory or tile service is required.
+The [hosted 16-level example](https://avansel.github.io/examples/multires-2/) uses [an on-demand JPEG generator](https://tiles.grinev.studio/).
 
 ## Examples
 

@@ -1,52 +1,41 @@
-
-import { PlaneGeometry, Mesh, MeshBasicMaterial, DoubleSide, ImageLoader, Texture, Loader, Material } from 'three';
+import { Mesh, MeshBasicMaterial, PlaneGeometry, Texture, LinearFilter } from 'three'
 import { pano } from '../../../config.json'
-import { AbortFunction } from '../../../Types';
+import type { TileInfo } from '../../utils'
 
-class TextureLoader extends Loader{
+export class Tile extends Mesh<PlaneGeometry, MeshBasicMaterial> {
+  private image = new Image()
+  loaded = false
+  failed = false
 
-	constructor( manager?: any ) {
-		super( manager );
-	}
+  constructor(name: string, level: number, data: TileInfo, url: string, done: () => void) {
+    const texture = new Texture()
+    texture.generateMipmaps = false
+    texture.minFilter = LinearFilter
+    super(new PlaneGeometry(data.width, data.height), new MeshBasicMaterial({ map: texture }))
+    this.name = name
+    const half = (pano.tileBase + pano.maxLevels - level) / 2
+    this.position.set(data.width / 2 - half + data.offsetX, half - data.height / 2 - data.offsetY, 0)
+    this.visible = false
+    this.image.crossOrigin = 'anonymous'
+    this.image.onload = () => {
+      texture.image = this.image
+      texture.needsUpdate = true
+      this.loaded = this.visible = true
+      done()
+    }
+    this.image.onerror = () => {
+      this.failed = true
+      done()
+    }
+    this.image.src = url
+  }
 
-	load( url: string, onLoad?: Function, onProgress?: (event: ProgressEvent<EventTarget>) => void | null, onError?: (event: ErrorEvent) => void | null ): Texture {
-		const texture = new Texture() as Texture & AbortFunction;
-		const loader = new ImageLoader( this.manager );
-		loader.setCrossOrigin( this.crossOrigin );
-		loader.setPath( this.path );
-		var image = loader.load( url, function ( image ) {
-			texture.image = image;
-			texture.needsUpdate = true;
-			if ( onLoad !== undefined ) {
-				onLoad( texture );
-			}
-		}, onProgress, onError )
-
-        texture.abort = () => {
-            if(image && typeof image.hasAttribute === 'function'){
-                image.src = '';
-            }
-        }
-
-        return texture;
-	}
+  dispose() {
+    this.image.onload = this.image.onerror = null
+    if (!this.image.complete) this.image.removeAttribute('src')
+    this.material.map.dispose()
+    this.material.dispose()
+    this.geometry.dispose()
+    this.removeFromParent()
+  }
 }
-
-function createTile(name: string, side: string, level: number, data: any, source: string | Function) {
-    const url = typeof source == 'function' ? source()(side, level, data.x, data.y) : source
-    const tileBaseSize = pano.tileBase + pano.maxLevels - level
-    const half = tileBaseSize / 2
-    const offsetX = data.width / 2 - half + data.offsetX
-    const offsetY = half - data.height / 2 - data.offsetY
-    const geometry = new PlaneGeometry(data.width, data.height)
-    
-    let material: Material
-    material = new MeshBasicMaterial({ map: new TextureLoader().load(url), depthWrite: true, transparent: true, opacity: 1});
-    material.side = DoubleSide
-    const tile = new Mesh(geometry, material)
-    tile.name = name
-    tile.position.set(offsetX, offsetY, 0)
-    return tile;
-}
-
-export { createTile };

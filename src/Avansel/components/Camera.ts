@@ -4,15 +4,13 @@ const { near, far, fov } = camera
 
 export default class Camera {
   instance: PerspectiveCamera
-  tick: Function
+
 
   constructor(container: Element){
-    const aspect = container.clientWidth / container.clientHeight
+    const aspect = (container.clientWidth || 1) / (container.clientHeight || 1)
     this.instance = new PerspectiveCamera(fov, aspect, near, far)
     this.instance.position.set(0, 0, 0)
-    this.tick = (delta: number) => {
-      console.log('camera tick')
-    }
+
   }
 
   setAspect(aspect: number){
@@ -32,6 +30,7 @@ export default class Camera {
     const y = 500 * Math.cos( phi )
     const z = 500 * Math.sin( phi ) * Math.sin( theta )
     this.instance.lookAt(x, y, z)
+    this.instance.updateMatrixWorld()
   }
 
   setFov(fov: number){

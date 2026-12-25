@@ -10,7 +10,7 @@ export default [
       sourcemap: true
     },
     plugins: [
-      tsPlugin(),
+      tsPlugin({exclude: ["**/*.test.ts"], noEmitOnError: true}),
       json(),
       nodeResolve({ preferBuiltins: true })
     ],
@@ -22,7 +22,7 @@ export default [
       sourcemap: true
     },
     plugins: [
-      tsPlugin(),
+      tsPlugin({exclude: ["**/*.test.ts"], noEmitOnError: true}),
       nodeResolve({ preferBuiltins: true })
     ]
   }

@@ -7,7 +7,7 @@ interface AxisBounds {
     max: number
 }
 
-interface SideBounds {
+export interface SideBounds {
     x: AxisBounds,
     y: AxisBounds
 }
@@ -23,7 +23,7 @@ interface Level {
     tileSize: number
 }
 
-interface TileInfo {
+export interface TileInfo {
     x: number,
     y: number,
     offsetX: number,
@@ -45,53 +45,25 @@ export const latLngToPos = (lat:number, lng: number): Position => {
     return pos
 }
 
-const minFor = (value: number, count: number, extend: number) => {
-    value = Math.round(value * count) - extend
-    if(value < 0) value = 0
-    return value
-}
-
-const maxFor = (value: number, count: number, extend: number) => {
-    value = Math.round(value * count) + extend
-    if(value > (count - 1)) value = count - 1
-    return value
-}
-
-export const tilesFor = (level: number, levelData: Level, bounds: SideBounds):Array<TileInfo> => {
-    if(!bounds?.x?.min && !bounds?.x?.max) return []
-    const { tileSize, size } = levelData
-    const tileBaseSize = pano.tileBase + pano.maxLevels - level
-    const tileSizePart = Math.round(tileSize / (size / tileBaseSize) * 1000) / 1000
-    const tiles = [];
-    const max = Math.ceil(tileBaseSize / tileSizePart)
-
-    let xMin = minFor(bounds.x.min, max, 2)
-    let xMax = maxFor(bounds.x.max, max, 2)
-    let yMin = minFor(bounds.y.min, max, 2)
-    let yMax = maxFor(bounds.y.max, max, 2)
-
-    for(var x = xMin; x <= xMax; x ++){
-        for(var y = yMin; y <= yMax; y ++){
-            if( x >= xMin && x <= xMax && y >= yMin && y <= yMax ){
-                const offsetX = x * tileSizePart
-                const offsetY = y * tileSizePart
-                const width = ((x + 1) * tileSizePart) > tileBaseSize ? (tileBaseSize - x * tileSizePart) : tileSizePart
-                const height = ((y + 1) * tileSizePart) > tileBaseSize ? (tileBaseSize - y * tileSizePart) : tileSizePart    
-                tiles.push({ x, y, offsetX, offsetY, width, height })
-            }
+// Work in image pixels until the last step. At level 15 a rounded world-space
+// tile width would select a different column thousands of pixels away.
+export function tilesFor(level: number, {tileSize, size}: Level, bounds: SideBounds): TileInfo[] {
+    if (!bounds?.x || !bounds?.y) return []
+    const units = (pano.tileBase + pano.maxLevels - level) / size
+    const count = Math.ceil(size / tileSize)
+    const index = (value: number) => MathUtils.clamp(Math.floor(value * size / tileSize), 0, count - 1)
+    const tiles: TileInfo[] = []
+    for (let x = index(bounds.x.min); x <= index(bounds.x.max); x++) {
+        for (let y = index(bounds.y.min); y <= index(bounds.y.max); y++) {
+            tiles.push({
+                x, y, offsetX: x * tileSize * units, offsetY: y * tileSize * units,
+                width: Math.min(tileSize, size - x * tileSize) * units,
+                height: Math.min(tileSize, size - y * tileSize) * units
+            })
         }
     }
     return tiles
 }
 
-export const normLng = (lng: number): number => {
-    while(lng > 360) lng -= 360
-    while(lng < 0) lng += 360
-    return lng
-}
-
-export const normLat = (lat: number): number => {
-    if(lat > 90) lat = lat - (90 - lat)
-    if(lat < -90) lat = lat + (lat - 90)
-    return lat
-}
+export const normLng = (lng: number) => ((lng % 360) + 360) % 360
+export const normLat = (lat: number) => MathUtils.clamp(lat, -90, 90)

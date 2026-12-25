@@ -2,7 +2,7 @@
 import { BoxGeometry, Mesh, MeshBasicMaterial, BackSide } from 'three';
 import { pano } from '../../../config.json'
 
-function createCube(): Mesh {
+function createCube(): Mesh<BoxGeometry, MeshBasicMaterial> {
     const boxSize = pano.tileBase + pano.maxLevels + 2
     const geometry = new BoxGeometry(boxSize, boxSize, boxSize)
     const material = new MeshBasicMaterial( {color: 0x00ff00} )

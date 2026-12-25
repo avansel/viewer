@@ -20,14 +20,14 @@ describe('utils', () => {
       16,
       { tileSize: 512, size: 952 },
       {
-        x: { min: 0.9, max: 0.9 },
-        y: { min: 0.9, max: 0.9 },
+        x: { min: 0, max: 1 },
+        y: { min: 0, max: 1 },
       }
     )
 
     expect(tiles.length).toBe(4)
     expect(tiles[0]).toMatchObject({ x: 0, y: 0, offsetX: 0, offsetY: 0 })
-    expect(tiles[3].width).toBeCloseTo(46.218, 3)
-    expect(tiles[3].height).toBeCloseTo(46.218, 3)
+    expect(tiles[3].width).toBeCloseTo(46.21849, 3)
+    expect(tiles[3].height).toBeCloseTo(46.21849, 3)
   })
 })

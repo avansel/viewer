@@ -1,13 +1,14 @@
 import { Clock, PerspectiveCamera, Scene as ThreeScene, WebGLRenderer } from 'three';
-import Camera from '../Components/Camera';
-import Scene from '../Components/Scene';
+import Camera from '../components/Camera';
+import Scene from '../components/Scene';
 import Controls from './Controls';
-import Renderer from './renderer';
+import Renderer from './Renderer';
 
-const clock = new Clock();
+
 
 export default class Loop {
 
+    private clock = new Clock()
     camera: PerspectiveCamera
     scene: ThreeScene
     renderer: WebGLRenderer
@@ -21,6 +22,7 @@ export default class Loop {
     }
 
     start() {
+        this.clock.start()
         this.renderer.setAnimationLoop((t) => {
             this.tick();
             this.renderer.render(this.scene, this.camera);
@@ -28,11 +30,12 @@ export default class Loop {
     }
 
     stop() {
+        this.clock.stop()
         this.renderer.setAnimationLoop(null);
     }
 
     tick() {
-        const delta = clock.getDelta();
+        const delta = this.clock.getDelta();
         for (const object of this.updatable) {
             object.tick(delta)
         }

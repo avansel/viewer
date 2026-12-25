@@ -1,113 +1,108 @@
-import Renderer from './systems/renderer'
+import Renderer from './systems/Renderer'
 import Loop from './systems/Loop'
 import Controls from './systems/Controls'
 import Resizer from './systems/Resizer'
+import Camera from './components/Camera'
+import Scene from './components/Scene'
+import Sphere from './components/pano/Sphere'
+import { Multires } from './components/pano/Multires'
+import type Pano from './components/pano/Pano'
+import type { Level, LoadHooks, TileSource } from './Types'
 
-import Camera from './Components/Camera'
-import Sphere from './Components/Pano/Sphere'
-import Scene from './Components/Scene'
-import Pano from './Components/Pano/Pano'
+export class Avansel {
+  readonly loop: Loop
+  readonly controls: Controls
+  readonly renderer: Renderer
+  readonly resizer: Resizer
+  readonly canvas: HTMLCanvasElement
+  readonly camera: Camera
+  readonly scene = new Scene()
+  pano?: Pano
+  private pending?: Pano
+  private destroyed = false
 
-//import { createPreview } from './components/pano/preview';
-//import { MultiResPano } from './components/pano/MultiResPano';
-
-//import { createHotspot, createHotspotXYZ } from './components/hotspot/hotspot';
-//import { PanoControls } from './systems/PanoControls.js';
-
-class Avansel {
-
-  loop: Loop
-  controls: Controls
-  renderer: Renderer
-  resizer: Resizer
-
-  container: Element
-  canvas: HTMLCanvasElement
-  camera: Camera
-  scene: Scene
-
-  pano: Pano
-  
-  tween: boolean
-
-  constructor(container: Element, levels: Array<Object>, source: string|Function) {
-    this.container = container
+  constructor(readonly container: Element) {
+    if (!container) throw new TypeError('A panorama container is required')
     this.renderer = new Renderer(container)
     this.canvas = this.renderer.get().domElement
     this.camera = new Camera(container)
     this.resizer = new Resizer(container, this.camera, this.renderer)
-  
-    this.scene = new Scene()
     this.loop = new Loop(this.camera, this.scene, this.renderer)
     this.controls = new Controls(this.camera, this.canvas)
-
     this.loop.updatable.push(this.controls)
-
+    this.canvas.addEventListener('viewChanged', this.updateLimits)
     this.render()
   }
 
-  sphere(source: string){
-    this.pano = new Pano().sphere(source, this.controls)
-    this.scene.add(this.pano.get())
+  private updateLimits = () => {
+    if (this.pano) this.controls.fovMin = this.pano.minFov()
+  }
+
+  // Stage a replacement without hiding the last good panorama.
+  private load(make: (hooks: LoadHooks) => Pano) {
+    if (this.destroyed) throw new Error('Viewer has been destroyed')
+    this.pending?.dispose()
+    this.pending = undefined
+    const next = make({
+      ready: () => {
+        if (next !== this.pending) return
+        this.pano?.dispose()
+        this.pano = next
+        this.pending = undefined
+        this.scene.add(next.get())
+        this.updateLimits()
+        this.render()
+      },
+      error: (url, fatal) => {
+        if (fatal && next === this.pending) {
+          next.dispose()
+          this.pending = undefined
+        }
+        this.canvas.dispatchEvent(new CustomEvent('panoError', {detail:{ url, fatal }}))
+      },
+      detail: () => {}
+    })
+    this.pending = next
     return this
   }
 
-  multires(levels: Array<Object>, source: Function|string){
-    this.pano = new Pano().multires(levels, source, this.controls)
-    this.scene.add(this.pano.get())
-    return this
+  sphere(source: string) {
+    if (!source) throw new TypeError('A panorama URL is required')
+    return this.load(hooks => new Sphere(source, this.controls, hooks))
   }
 
-  withTween(tween: boolean){
-    this.controls.setTween(tween)
+  multires(levels: Level[], source: TileSource) {
+    return this.load(hooks => new Multires(levels, source, this.controls, hooks))
+  }
+
+  withTween(enabled: boolean) {
+    this.controls.setTween(enabled)
     return this
   }
 
   render() {
-    this.renderer.get().render(this.scene.get(), this.camera.get())
+    if (!this.destroyed) this.renderer.get().render(this.scene.get(), this.camera.get())
   }
 
   start() {
+    if (this.destroyed) throw new Error('Viewer has been destroyed')
     this.loop.start()
     return this
   }
-  
-  stop() {
-    this.loop.stop();
+
+  stop() { this.loop.stop() }
+
+  destroy() {
+    if (this.destroyed) return
+    this.destroyed = true
+    this.stop()
+    this.canvas.removeEventListener('viewChanged', this.updateLimits)
+    this.resizer.destroy()
+    this.controls.destroy()
+    this.pending?.dispose()
+    this.pano?.dispose()
+    this.pending = this.pano = undefined
+    this.renderer.get().dispose()
+    this.canvas.remove()
   }
-
 }
-
-export { Avansel }
-
-
-    /*
-    if(false){ //has preview
-      createPreview({
-        url: '/tiles/preview.jpg',
-        striporder: 'lfrbud',
-        size: 256
-      }).then(res => {
-        this.preview = res
-        this.scene.add(this.preview)
-        this.pano = new MultiResPano(levels, source, this.controls, this.camera)
-        const panoMesh = this.pano.createPano()
-        this.scene.add(panoMesh)
-        const pos = this.controls.getPosition()
-        this.controls.lookAt(pos.lat, pos.lng)
-        this.updatePosition()
-      })  
-    }else if(levels.length > 0 && typeof source == 'function'){
-      this.pano = new MultiResPano(levels, source, this.controls, this.camera)
-      this.scene.add(this.pano.createPano())
-
-      const pos = this.controls.getPosition()
-      this.controls.lookAt(pos.lat, pos.lng)
-      this.updatePosition()
-    }else{
-      this.scene.add(createSphere('/files/examples/pano-8000.jpg'))
-
-      const pos = this.controls.getPosition()
-      this.controls.lookAt(pos.lat, pos.lng)
-    }
-    */

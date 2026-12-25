@@ -1,85 +1,52 @@
-
-import { Group, Material, MathUtils, Mesh, MeshBasicMaterial, Texture } from 'three';
-import { createTile } from './Tile';
+import { Group, Frustum, Vector3 } from 'three'
 import { pano } from '../../../config.json'
-import { AbortFunction } from '../../../Types';
+import type { SideBounds } from '../../utils'
+import { Tile } from './Tile'
 
-const sidePosition = (side: string, level: number) => {
-    const tileBaseSize = pano.tileBase + pano.maxLevels - level
-    const half = tileBaseSize / 2
-    if(side == 'f') return [ 0, 0, half ]
-    if(side == 'b') return [ 0, 0, -half ]
-    if(side == 'l') return [ half, 0, 0 ]
-    if(side == 'r') return [ -half,  0, 0 ]
-    if(side == 'u') return [ 0, half, 0 ]
-    if(side == 'd') return [ 0, -half, 0 ]
-    return [0, 0, 0]
+const q = Math.PI / 2
+const rotations: Record<string, [number, number, number]> = {
+  f: [0, 2*q, 0], b: [0, 0, 0], l: [0, -q, 0], r: [0, q, 0],
+  u: [-q, 2*q, 0], d: [q, 2*q, 0]
 }
 
-const sideRotation = (side: string) => {
-    if(side =='f') return [0, MathUtils.degToRad(180), 0]
-    if(side =='b') return [0, MathUtils.degToRad(0), 0]
-    if(side =='l') return [0, MathUtils.degToRad(-90), 0]
-    if(side =='r') return [0, MathUtils.degToRad(90), 0]
-    if(side =='d') return [MathUtils.degToRad(90), MathUtils.degToRad(180), 0]
-    if(side =='u') return [MathUtils.degToRad(-90), MathUtils.degToRad(180), 0]
-    return [0, 0, 0]
+export function createSide(side: string, level: number) {
+  const group = new Group()
+  group.name = level + '-' + side
+  group.rotation.set(...rotations[side])
+  group.translateZ(-(pano.tileBase + pano.maxLevels - level) / 2)
+  group.updateMatrix()
+  return group
 }
 
-const sideByLatLng = (lat: number, lng: number) => {
-    if(lng > 45 && lng <= 135 && lat >= -45 && lat <= 45) return 'f'
-    if(lng > 135 && lng <= 225 && lat >= -45 && lat <= 45) return 'r'
-    if(lng > 225 && lng <= 315 && lat >= -45 && lat <= 45) return 'b'
-    if(((lng > 315 && lng <= 360) || (lng >=0 && lng <= 45)) && lat >= -45 && lat <= 45) return 'l'
-    if(lat > 45) return 'u'
-    if(lat < -45) return 'd'
-}
-
-function createSide(side: string, level: number, tiles: Array<any>, source: string | Function) {
-    const group = new Group()
-    const position = sidePosition(side, level)
-    const rotation = sideRotation(side)
-    group.position.set(position[0], position[1], position[2] );
-    group.rotation.set(rotation[0], rotation[1], rotation[2] );
-    group.renderOrder = level + 1
-    group.name = level + '-' + side
-    for(var i = 0; i < tiles.length; i++){
-        const data = tiles[i]
-        const name = level + '-' + side + '-' + data.x + '-' + data.y
-        group.add(createTile(name, side, level, data, source))
+// Clip the face quad to all six camera planes. Keep UVs at each intersection
+// so even a sliver at a cube seam maps to the correct high-resolution tiles.
+export function faceBounds(group: Group, level: number, frustum: Frustum): SideBounds | null {
+  const size = pano.tileBase + pano.maxLevels - level
+  let points = [[0,0],[1,0],[1,1],[0,1]].map(([x, y]) => ({
+    x, y, p: new Vector3((x-.5)*size, (.5-y)*size, 0).applyMatrix4(group.matrix)
+  }))
+  for (const plane of frustum.planes) {
+    const polygon: typeof points = []
+    for (let i=0; i<points.length; i++) {
+      const a = points[i], b = points[(i+1)%points.length]
+      const da = plane.distanceToPoint(a.p), db = plane.distanceToPoint(b.p)
+      if (da >= 0) polygon.push(a)
+      if ((da < 0) !== (db < 0)) {
+        const t = da / (da - db)
+        polygon.push({x:a.x+(b.x-a.x)*t, y:a.y+(b.y-a.y)*t, p:a.p.clone().lerp(b.p,t)})
+      }
     }
-    return group
+    if (!polygon.length) return null
+    points = polygon
+  }
+  const range = (k: 'x' | 'y') => {
+    const values = points.map(p => p[k])
+    return {min:Math.min(...values), max:Math.max(...values)}
+  }
+  return {x:range('x'), y:range('y')}
 }
 
-function updateSide(group: Group, side: string, level: number, tiles: Array<any>, source: string | Function, meshes: Array<string>) {
-    for(var i = 0; i < tiles.length; i++){
-        const data = tiles[i]
-        const name = level + '-' + side + '-' + data.x + '-' + data.y
-        if(!group.getObjectByName(name)){
-            group.add(createTile(name, side, level, data, source))
-        }
-    }
-    for(var i = group.children.length - 1; i >= 0; i--){
-        if(!meshes.includes(group.children[i].name)){
-            const tile = group.children[i] as Mesh
-            const material = tile.material as MeshBasicMaterial
-            const texture  = material.map as Texture & AbortFunction
-            texture.abort()
-            tile.geometry.dispose()
-            material.dispose()
-            group.remove( tile );
-        }
-    }
+export function deleteSide(group: Group) {
+  for (const tile of [...group.children] as Tile[]) tile.dispose()
+  group.removeFromParent()
 }
-
-function deleteSide(group) {
-    for(var i = group.children.length - 1; i >= 0; i--){
-        const tile = group.children[i]
-        tile.material.map.abort()
-        tile.geometry.dispose()
-        tile.material.dispose()
-        group.remove( tile );
-    }
-}
-
-export { createSide, updateSide, deleteSide };

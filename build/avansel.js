@@ -153,7 +153,7 @@ class EventDispatcher {
 
 		}
 
-		if ( listeners[ type ].indexOf( listener ) === - 1 ) {
+		if ( listeners[ type ].indexOf( listener ) === -1 ) {
 
 			listeners[ type ].push( listener );
 
@@ -167,7 +167,7 @@ class EventDispatcher {
 
 		const listeners = this._listeners;
 
-		return listeners[ type ] !== undefined && listeners[ type ].indexOf( listener ) !== - 1;
+		return listeners[ type ] !== undefined && listeners[ type ].indexOf( listener ) !== -1;
 
 	}
 
@@ -182,7 +182,7 @@ class EventDispatcher {
 
 			const index = listenerArray.indexOf( listener );
 
-			if ( index !== - 1 ) {
+			if ( index !== -1 ) {
 
 				listenerArray.splice( index, 1 );
 
@@ -467,11 +467,11 @@ function denormalize$1( value, array ) {
 
 		case Int16Array:
 
-			return Math.max( value / 32767.0, - 1.0 );
+			return Math.max( value / 32767.0, -1 );
 
 		case Int8Array:
 
-			return Math.max( value / 127.0, - 1.0 );
+			return Math.max( value / 127.0, -1 );
 
 		default:
 
@@ -1792,7 +1792,7 @@ class Color {
 
 	getHexString( colorSpace = SRGBColorSpace ) {
 
-		return ( '000000' + this.getHex( colorSpace ).toString( 16 ) ).slice( - 6 );
+		return ( '000000' + this.getHex( colorSpace ).toString( 16 ) ).slice( -6 );
 
 	}
 
@@ -3424,7 +3424,7 @@ class Quaternion {
 
 			let s = 1 - t;
 			const cos = x0 * x1 + y0 * y1 + z0 * z1 + w0 * w1,
-				dir = ( cos >= 0 ? 1 : - 1 ),
+				dir = ( cos >= 0 ? 1 : -1 ),
 				sqrSin = 1 - cos * cos;
 
 			// Skip the Slerp for tiny steps to avoid numeric problems:
@@ -3773,7 +3773,7 @@ class Quaternion {
 
 	angleTo( q ) {
 
-		return 2 * Math.acos( Math.abs( clamp( this.dot( q ), - 1, 1 ) ) );
+		return 2 * Math.acos( Math.abs( clamp( this.dot( q ), -1, 1 ) ) );
 
 	}
 
@@ -3807,9 +3807,9 @@ class Quaternion {
 
 	conjugate() {
 
-		this._x *= - 1;
-		this._y *= - 1;
-		this._z *= - 1;
+		this._x *= -1;
+		this._y *= -1;
+		this._z *= -1;
 
 		this._onChangeCallback();
 
@@ -4584,7 +4584,7 @@ class Vector3 {
 
 		// clamp, to handle numerical problems
 
-		return Math.acos( clamp( theta, - 1, 1 ) );
+		return Math.acos( clamp( theta, -1, 1 ) );
 
 	}
 
@@ -5299,9 +5299,9 @@ const _v1$6 = /*@__PURE__*/ new Vector3();
 const _toFarthestPoint = /*@__PURE__*/ new Vector3();
 const _toPoint = /*@__PURE__*/ new Vector3();
 
-class Sphere$1 {
+let Sphere$1 = class Sphere {
 
-	constructor( center = new Vector3(), radius = - 1 ) {
+	constructor( center = new Vector3(), radius = -1 ) {
 
 		this.center = center;
 		this.radius = radius;
@@ -5363,7 +5363,7 @@ class Sphere$1 {
 	makeEmpty() {
 
 		this.center.set( 0, 0, 0 );
-		this.radius = - 1;
+		this.radius = -1;
 
 		return this;
 
@@ -5516,7 +5516,7 @@ class Sphere$1 {
 
 	}
 
-}
+};
 
 const _vector$a = /*@__PURE__*/ new Vector3();
 const _segCenter = /*@__PURE__*/ new Vector3();
@@ -5529,7 +5529,7 @@ const _normal$1 = /*@__PURE__*/ new Vector3();
 
 class Ray {
 
-	constructor( origin = new Vector3(), direction = new Vector3( 0, 0, - 1 ) ) {
+	constructor( origin = new Vector3(), direction = new Vector3( 0, 0, -1 ) ) {
 
 		this.origin = origin;
 		this.direction = direction;
@@ -5938,7 +5938,7 @@ class Ray {
 
 		} else if ( DdN < 0 ) {
 
-			sign = - 1;
+			sign = -1;
 			DdN = - DdN;
 
 		} else {
@@ -6772,12 +6772,12 @@ class Matrix4 {
 		const a = ( right + left ) / ( right - left );
 		const b = ( top + bottom ) / ( top - bottom );
 		const c = - ( far + near ) / ( far - near );
-		const d = - 2 * far * near / ( far - near );
+		const d = -2 * far * near / ( far - near );
 
 		te[ 0 ] = x;	te[ 4 ] = 0;	te[ 8 ] = a;	te[ 12 ] = 0;
 		te[ 1 ] = 0;	te[ 5 ] = y;	te[ 9 ] = b;	te[ 13 ] = 0;
 		te[ 2 ] = 0;	te[ 6 ] = 0;	te[ 10 ] = c;	te[ 14 ] = d;
-		te[ 3 ] = 0;	te[ 7 ] = 0;	te[ 11 ] = - 1;	te[ 15 ] = 0;
+		te[ 3 ] = 0;	te[ 7 ] = 0;	te[ 11 ] = -1;	te[ 15 ] = 0;
 
 		return this;
 
@@ -6796,7 +6796,7 @@ class Matrix4 {
 
 		te[ 0 ] = 2 * w;	te[ 4 ] = 0;	te[ 8 ] = 0;	te[ 12 ] = - x;
 		te[ 1 ] = 0;	te[ 5 ] = 2 * h;	te[ 9 ] = 0;	te[ 13 ] = - y;
-		te[ 2 ] = 0;	te[ 6 ] = 0;	te[ 10 ] = - 2 * p;	te[ 14 ] = - z;
+		te[ 2 ] = 0;	te[ 6 ] = 0;	te[ 10 ] = -2 * p;	te[ 14 ] = - z;
 		te[ 3 ] = 0;	te[ 7 ] = 0;	te[ 11 ] = 0;	te[ 15 ] = 1;
 
 		return this;
@@ -6981,7 +6981,7 @@ class Euler {
 
 			case 'XYZ':
 
-				this._y = Math.asin( clamp( m13, - 1, 1 ) );
+				this._y = Math.asin( clamp( m13, -1, 1 ) );
 
 				if ( Math.abs( m13 ) < 0.9999999 ) {
 
@@ -6999,7 +6999,7 @@ class Euler {
 
 			case 'YXZ':
 
-				this._x = Math.asin( - clamp( m23, - 1, 1 ) );
+				this._x = Math.asin( - clamp( m23, -1, 1 ) );
 
 				if ( Math.abs( m23 ) < 0.9999999 ) {
 
@@ -7017,7 +7017,7 @@ class Euler {
 
 			case 'ZXY':
 
-				this._x = Math.asin( clamp( m32, - 1, 1 ) );
+				this._x = Math.asin( clamp( m32, -1, 1 ) );
 
 				if ( Math.abs( m32 ) < 0.9999999 ) {
 
@@ -7035,7 +7035,7 @@ class Euler {
 
 			case 'ZYX':
 
-				this._y = Math.asin( - clamp( m31, - 1, 1 ) );
+				this._y = Math.asin( - clamp( m31, -1, 1 ) );
 
 				if ( Math.abs( m31 ) < 0.9999999 ) {
 
@@ -7053,7 +7053,7 @@ class Euler {
 
 			case 'YZX':
 
-				this._z = Math.asin( clamp( m21, - 1, 1 ) );
+				this._z = Math.asin( clamp( m21, -1, 1 ) );
 
 				if ( Math.abs( m21 ) < 0.9999999 ) {
 
@@ -7071,7 +7071,7 @@ class Euler {
 
 			case 'XZY':
 
-				this._z = Math.asin( - clamp( m12, - 1, 1 ) );
+				this._z = Math.asin( - clamp( m12, -1, 1 ) );
 
 				if ( Math.abs( m12 ) < 0.9999999 ) {
 
@@ -7595,7 +7595,7 @@ class Object3D extends EventDispatcher {
 
 		const index = this.children.indexOf( object );
 
-		if ( index !== - 1 ) {
+		if ( index !== -1 ) {
 
 			object.parent = null;
 			this.children.splice( index, 1 );
@@ -8222,7 +8222,7 @@ class Triangle {
 
 			// arbitrary location outside of triangle?
 			// not sure if this is the best idea, maybe should be returning undefined
-			return target.set( - 2, - 1, - 1 );
+			return target.set( -2, -1, -1 );
 
 		}
 
@@ -9054,7 +9054,7 @@ class BufferAttribute {
 		this.normalized = normalized === true;
 
 		this.usage = StaticDrawUsage;
-		this.updateRange = { offset: 0, count: - 1 };
+		this.updateRange = { offset: 0, count: -1 };
 
 		this.version = 0;
 
@@ -9420,7 +9420,7 @@ class BufferAttribute {
 
 		if ( this.name !== '' ) data.name = this.name;
 		if ( this.usage !== StaticDrawUsage ) data.usage = this.usage;
-		if ( this.updateRange.offset !== 0 || this.updateRange.count !== - 1 ) data.updateRange = this.updateRange;
+		if ( this.updateRange.offset !== 0 || this.updateRange.count !== -1 ) data.updateRange = this.updateRange;
 
 		return data;
 
@@ -10055,7 +10055,7 @@ class BufferGeometry extends EventDispatcher {
 
 			tmp2.crossVectors( n2, t );
 			const test = tmp2.dot( tan2[ v ] );
-			const w = ( test < 0.0 ) ? - 1.0 : 1.0;
+			const w = ( test < 0.0 ) ? -1 : 1.0;
 
 			tangents[ v * 4 ] = tmp.x;
 			tangents[ v * 4 + 1 ] = tmp.y;
@@ -11000,12 +11000,12 @@ class BoxGeometry extends BufferGeometry {
 
 		// build each side of the box geometry
 
-		buildPlane( 'z', 'y', 'x', - 1, - 1, depth, height, width, depthSegments, heightSegments, 0 ); // px
-		buildPlane( 'z', 'y', 'x', 1, - 1, depth, height, - width, depthSegments, heightSegments, 1 ); // nx
+		buildPlane( 'z', 'y', 'x', -1, -1, depth, height, width, depthSegments, heightSegments, 0 ); // px
+		buildPlane( 'z', 'y', 'x', 1, -1, depth, height, - width, depthSegments, heightSegments, 1 ); // nx
 		buildPlane( 'x', 'z', 'y', 1, 1, width, depth, height, widthSegments, depthSegments, 2 ); // py
-		buildPlane( 'x', 'z', 'y', 1, - 1, width, depth, - height, widthSegments, depthSegments, 3 ); // ny
-		buildPlane( 'x', 'y', 'z', 1, - 1, width, height, depth, widthSegments, heightSegments, 4 ); // pz
-		buildPlane( 'x', 'y', 'z', - 1, - 1, width, height, - depth, widthSegments, heightSegments, 5 ); // nz
+		buildPlane( 'x', 'z', 'y', 1, -1, width, depth, - height, widthSegments, depthSegments, 3 ); // ny
+		buildPlane( 'x', 'y', 'z', 1, -1, width, height, depth, widthSegments, heightSegments, 4 ); // pz
+		buildPlane( 'x', 'y', 'z', -1, -1, width, height, - depth, widthSegments, heightSegments, 5 ); // nz
 
 		// build geometry
 
@@ -11055,7 +11055,7 @@ class BoxGeometry extends BufferGeometry {
 
 					vector[ u ] = 0;
 					vector[ v ] = 0;
-					vector[ w ] = depth > 0 ? 1 : - 1;
+					vector[ w ] = depth > 0 ? 1 : -1;
 
 					// now apply vector to normal buffer
 
@@ -11390,7 +11390,7 @@ class ShaderMaterial extends Material {
 
 }
 
-class Camera$1 extends Object3D {
+let Camera$1 = class Camera extends Object3D {
 
 	constructor() {
 
@@ -11452,7 +11452,7 @@ class Camera$1 extends Object3D {
 
 	}
 
-}
+};
 
 class PerspectiveCamera extends Camera$1 {
 
@@ -11635,7 +11635,7 @@ class PerspectiveCamera extends Camera$1 {
 		let top = near * Math.tan( DEG2RAD * 0.5 * this.fov ) / this.zoom;
 		let height = 2 * top;
 		let width = this.aspect * height;
-		let left = - 0.5 * width;
+		let left = -0.5 * width;
 		const view = this.view;
 
 		if ( this.view !== null && this.view.enabled ) {
@@ -11704,14 +11704,14 @@ class CubeCamera extends Object3D {
 
 		const cameraPX = new PerspectiveCamera( fov$1, aspect, near, far );
 		cameraPX.layers = this.layers;
-		cameraPX.up.set( 0, - 1, 0 );
+		cameraPX.up.set( 0, -1, 0 );
 		cameraPX.lookAt( new Vector3( 1, 0, 0 ) );
 		this.add( cameraPX );
 
 		const cameraNX = new PerspectiveCamera( fov$1, aspect, near, far );
 		cameraNX.layers = this.layers;
-		cameraNX.up.set( 0, - 1, 0 );
-		cameraNX.lookAt( new Vector3( - 1, 0, 0 ) );
+		cameraNX.up.set( 0, -1, 0 );
+		cameraNX.lookAt( new Vector3( -1, 0, 0 ) );
 		this.add( cameraNX );
 
 		const cameraPY = new PerspectiveCamera( fov$1, aspect, near, far );
@@ -11722,20 +11722,20 @@ class CubeCamera extends Object3D {
 
 		const cameraNY = new PerspectiveCamera( fov$1, aspect, near, far );
 		cameraNY.layers = this.layers;
-		cameraNY.up.set( 0, 0, - 1 );
-		cameraNY.lookAt( new Vector3( 0, - 1, 0 ) );
+		cameraNY.up.set( 0, 0, -1 );
+		cameraNY.lookAt( new Vector3( 0, -1, 0 ) );
 		this.add( cameraNY );
 
 		const cameraPZ = new PerspectiveCamera( fov$1, aspect, near, far );
 		cameraPZ.layers = this.layers;
-		cameraPZ.up.set( 0, - 1, 0 );
+		cameraPZ.up.set( 0, -1, 0 );
 		cameraPZ.lookAt( new Vector3( 0, 0, 1 ) );
 		this.add( cameraPZ );
 
 		const cameraNZ = new PerspectiveCamera( fov$1, aspect, near, far );
 		cameraNZ.layers = this.layers;
-		cameraNZ.up.set( 0, - 1, 0 );
-		cameraNZ.lookAt( new Vector3( 0, 0, - 1 ) );
+		cameraNZ.up.set( 0, -1, 0 );
+		cameraNZ.lookAt( new Vector3( 0, 0, -1 ) );
 		this.add( cameraNZ );
 
 	}
@@ -12035,7 +12035,7 @@ class Plane {
 
 	negate() {
 
-		this.constant *= - 1;
+		this.constant *= -1;
 		this.normal.negate();
 
 		return this;
@@ -12455,7 +12455,7 @@ function WebGLAttributes( gl, capabilities ) {
 
 		gl.bindBuffer( bufferType, buffer );
 
-		if ( updateRange.count === - 1 ) {
+		if ( updateRange.count === -1 ) {
 
 			// Not using update ranges
 
@@ -12475,7 +12475,7 @@ function WebGLAttributes( gl, capabilities ) {
 
 			}
 
-			updateRange.count = - 1; // reset range
+			updateRange.count = -1; // reset range
 
 		}
 
@@ -13084,7 +13084,7 @@ const UniformsLib = {
 	envmap: {
 
 		envMap: { value: null },
-		flipEnvMap: { value: - 1 },
+		flipEnvMap: { value: -1 },
 		reflectivity: { value: 1.0 }, // basic, lambert, phong
 		ior: { value: 1.5 }, // physical
 		refractionRatio: { value: 0.98 } // basic, lambert, phong
@@ -13680,7 +13680,7 @@ function WebGLBackground( renderer, cubemaps, state, objects, alpha, premultipli
 			}
 
 			boxMesh.material.uniforms.envMap.value = background;
-			boxMesh.material.uniforms.flipEnvMap.value = ( background.isCubeTexture && background.isRenderTargetTexture === false ) ? - 1 : 1;
+			boxMesh.material.uniforms.flipEnvMap.value = ( background.isCubeTexture && background.isRenderTargetTexture === false ) ? -1 : 1;
 
 			if ( currentBackground !== background ||
 				currentBackgroundVersion !== background.version ||
@@ -14860,7 +14860,7 @@ function WebGLCubeMaps( renderer ) {
 
 class OrthographicCamera extends Camera$1 {
 
-	constructor( left = - 1, right = 1, top = 1, bottom = - 1, near = 0.1, far = 2000 ) {
+	constructor( left = -1, right = 1, top = 1, bottom = -1, near = 0.1, far = 2000 ) {
 
 		super();
 
@@ -15015,9 +15015,9 @@ const INV_PHI = 1 / PHI;
 // same axis), used as axis directions evenly spread on a sphere.
 const _axisDirections = [
 	/*@__PURE__*/ new Vector3( 1, 1, 1 ),
-	/*@__PURE__*/ new Vector3( - 1, 1, 1 ),
-	/*@__PURE__*/ new Vector3( 1, 1, - 1 ),
-	/*@__PURE__*/ new Vector3( - 1, 1, - 1 ),
+	/*@__PURE__*/ new Vector3( -1, 1, 1 ),
+	/*@__PURE__*/ new Vector3( 1, 1, -1 ),
+	/*@__PURE__*/ new Vector3( -1, 1, -1 ),
 	/*@__PURE__*/ new Vector3( 0, PHI, INV_PHI ),
 	/*@__PURE__*/ new Vector3( 0, PHI, - INV_PHI ),
 	/*@__PURE__*/ new Vector3( INV_PHI, 0, PHI ),
@@ -15262,8 +15262,8 @@ class PMREMGenerator {
 		const fov = 90;
 		const aspect = 1;
 		const cubeCamera = new PerspectiveCamera( fov, aspect, near, far );
-		const upSign = [ 1, - 1, 1, 1, 1, 1 ];
-		const forwardSign = [ 1, 1, 1, - 1, - 1, - 1 ];
+		const upSign = [ 1, -1, 1, 1, 1, 1 ];
+		const forwardSign = [ 1, 1, 1, -1, -1, -1 ];
 		const renderer = this._renderer;
 
 		const originalAutoClear = renderer.autoClear;
@@ -15362,7 +15362,7 @@ class PMREMGenerator {
 
 			}
 
-			this._cubemapMaterial.uniforms.flipEnvMap.value = ( texture.isRenderTargetTexture === false ) ? - 1 : 1;
+			this._cubemapMaterial.uniforms.flipEnvMap.value = ( texture.isRenderTargetTexture === false ) ? -1 : 1;
 
 		} else {
 
@@ -15574,7 +15574,7 @@ function _createPlanes( lodMax ) {
 		for ( let face = 0; face < cubeFaces; face ++ ) {
 
 			const x = ( face % 3 ) * 2 / 3 - 1;
-			const y = face > 2 ? 0 : - 1;
+			const y = face > 2 ? 0 : -1;
 			const coordinates = [
 				x, y, 0,
 				x + 2 / 3, y, 0,
@@ -15773,7 +15773,7 @@ function _getCubemapMaterial() {
 
 		uniforms: {
 			'envMap': { value: null },
-			'flipEnvMap': { value: - 1 }
+			'flipEnvMap': { value: -1 }
 		},
 
 		vertexShader: _getCommonVertexShader(),
@@ -19809,15 +19809,15 @@ function WebGLLights( extensions, capabilities ) {
 		version: 0,
 
 		hash: {
-			directionalLength: - 1,
-			pointLength: - 1,
-			spotLength: - 1,
-			rectAreaLength: - 1,
-			hemiLength: - 1,
+			directionalLength: -1,
+			pointLength: -1,
+			spotLength: -1,
+			rectAreaLength: -1,
+			hemiLength: -1,
 
-			numDirectionalShadows: - 1,
-			numPointShadows: - 1,
-			numSpotShadows: - 1
+			numDirectionalShadows: -1,
+			numPointShadows: -1,
+			numSpotShadows: -1
 		},
 
 		ambient: [ 0, 0, 0 ],
@@ -20438,7 +20438,7 @@ function WebGLShadowMap( _renderer, _objects, _capabilities ) {
 	fullScreenTri.setAttribute(
 		'position',
 		new BufferAttribute(
-			new Float32Array( [ - 1, - 1, 0.5, 3, - 1, 0.5, - 1, 3, 0.5 ] ),
+			new Float32Array( [ -1, -1, 0.5, 3, -1, 0.5, -1, 3, 0.5 ] ),
 			3
 		)
 	);
@@ -20811,7 +20811,7 @@ function WebGLState( gl, extensions, capabilities ) {
 				locked = false;
 
 				currentColorMask = null;
-				currentColorClear.set( - 1, 0, 0, 0 ); // set to invalid state
+				currentColorClear.set( -1, 0, 0, 0 ); // set to invalid state
 
 			}
 
@@ -21104,12 +21104,12 @@ function WebGLState( gl, extensions, capabilities ) {
 	let version = 0;
 	const glVersion = gl.getParameter( 7938 );
 
-	if ( glVersion.indexOf( 'WebGL' ) !== - 1 ) {
+	if ( glVersion.indexOf( 'WebGL' ) !== -1 ) {
 
 		version = parseFloat( /^WebGL (\d)/.exec( glVersion )[ 1 ] );
 		lineWidthAvailable = ( version >= 1.0 );
 
-	} else if ( glVersion.indexOf( 'OpenGL ES' ) !== - 1 ) {
+	} else if ( glVersion.indexOf( 'OpenGL ES' ) !== -1 ) {
 
 		version = parseFloat( /^OpenGL ES (\d)/.exec( glVersion )[ 1 ] );
 		lineWidthAvailable = ( version >= 2.0 );
@@ -24670,7 +24670,7 @@ class WebXRManager extends EventDispatcher {
 
 			const controllerIndex = controllerInputSources.indexOf( event.inputSource );
 
-			if ( controllerIndex === - 1 ) {
+			if ( controllerIndex === -1 ) {
 
 				return;
 
@@ -24927,7 +24927,7 @@ class WebXRManager extends EventDispatcher {
 
 				let controllerIndex = controllerInputSources.indexOf( inputSource );
 
-				if ( controllerIndex === - 1 ) {
+				if ( controllerIndex === -1 ) {
 
 					// Assign input source a controller that currently has no input source
 
@@ -24951,7 +24951,7 @@ class WebXRManager extends EventDispatcher {
 
 					// If all controllers do currently receive input we ignore new ones
 
-					if ( controllerIndex === - 1 ) break;
+					if ( controllerIndex === -1 ) break;
 
 				}
 
@@ -25411,7 +25411,7 @@ function WebGLMaterials( renderer, properties ) {
 
 			uniforms.bumpMap.value = material.bumpMap;
 			uniforms.bumpScale.value = material.bumpScale;
-			if ( material.side === BackSide ) uniforms.bumpScale.value *= - 1;
+			if ( material.side === BackSide ) uniforms.bumpScale.value *= -1;
 
 		}
 
@@ -25455,7 +25455,7 @@ function WebGLMaterials( renderer, properties ) {
 
 			uniforms.envMap.value = envMap;
 
-			uniforms.flipEnvMap.value = ( envMap.isCubeTexture && envMap.isRenderTargetTexture === false ) ? - 1 : 1;
+			uniforms.flipEnvMap.value = ( envMap.isCubeTexture && envMap.isRenderTargetTexture === false ) ? -1 : 1;
 
 			uniforms.reflectivity.value = material.reflectivity;
 			uniforms.ior.value = material.ior;
@@ -26027,7 +26027,7 @@ function WebGLUniformsGroups( gl, info, capabilities, state ) {
 
 		for ( let i = 0; i < maxBindingPoints; i ++ ) {
 
-			if ( allocatedBindingPoints.indexOf( i ) === - 1 ) {
+			if ( allocatedBindingPoints.indexOf( i ) === -1 ) {
 
 				allocatedBindingPoints.push( i );
 				return i;
@@ -26444,7 +26444,7 @@ function WebGLRenderer( parameters = {} ) {
 	let _currentActiveCubeFace = 0;
 	let _currentActiveMipmapLevel = 0;
 	let _currentRenderTarget = null;
-	let _currentMaterialId = - 1;
+	let _currentMaterialId = -1;
 
 	let _currentCamera = null;
 
@@ -27336,7 +27336,7 @@ function WebGLRenderer( parameters = {} ) {
 		// _gl.finish();
 
 		bindingStates.resetDefaultState();
-		_currentMaterialId = - 1;
+		_currentMaterialId = -1;
 		_currentCamera = null;
 
 		renderStateStack.pop();
@@ -28272,7 +28272,7 @@ function WebGLRenderer( parameters = {} ) {
 
 		}
 
-		_currentMaterialId = - 1; // reset current material to ensure correct uniform bindings
+		_currentMaterialId = -1; // reset current material to ensure correct uniform bindings
 
 	};
 
@@ -28526,7 +28526,7 @@ class WebGL1Renderer extends WebGLRenderer {}
 
 WebGL1Renderer.prototype.isWebGL1Renderer = true;
 
-class Scene$1 extends Object3D {
+let Scene$1 = class Scene extends Object3D {
 
 	constructor() {
 
@@ -28579,7 +28579,7 @@ class Scene$1 extends Object3D {
 
 	}
 
-}
+};
 
 class SphereGeometry extends BufferGeometry {
 
@@ -28635,7 +28635,7 @@ class SphereGeometry extends BufferGeometry {
 
 			} else if ( iy == heightSegments && thetaEnd == Math.PI ) {
 
-				uOffset = - 0.5 / widthSegments;
+				uOffset = -0.5 / widthSegments;
 
 			}
 
@@ -28698,374 +28698,6 @@ class SphereGeometry extends BufferGeometry {
 	static fromJSON( data ) {
 
 		return new SphereGeometry( data.radius, data.widthSegments, data.heightSegments, data.phiStart, data.phiLength, data.thetaStart, data.thetaLength );
-
-	}
-
-}
-
-const Cache = {
-
-	enabled: false,
-
-	files: {},
-
-	add: function ( key, file ) {
-
-		if ( this.enabled === false ) return;
-
-		// console.log( 'THREE.Cache', 'Adding key:', key );
-
-		this.files[ key ] = file;
-
-	},
-
-	get: function ( key ) {
-
-		if ( this.enabled === false ) return;
-
-		// console.log( 'THREE.Cache', 'Checking key:', key );
-
-		return this.files[ key ];
-
-	},
-
-	remove: function ( key ) {
-
-		delete this.files[ key ];
-
-	},
-
-	clear: function () {
-
-		this.files = {};
-
-	}
-
-};
-
-class LoadingManager {
-
-	constructor( onLoad, onProgress, onError ) {
-
-		const scope = this;
-
-		let isLoading = false;
-		let itemsLoaded = 0;
-		let itemsTotal = 0;
-		let urlModifier = undefined;
-		const handlers = [];
-
-		// Refer to #5689 for the reason why we don't set .onStart
-		// in the constructor
-
-		this.onStart = undefined;
-		this.onLoad = onLoad;
-		this.onProgress = onProgress;
-		this.onError = onError;
-
-		this.itemStart = function ( url ) {
-
-			itemsTotal ++;
-
-			if ( isLoading === false ) {
-
-				if ( scope.onStart !== undefined ) {
-
-					scope.onStart( url, itemsLoaded, itemsTotal );
-
-				}
-
-			}
-
-			isLoading = true;
-
-		};
-
-		this.itemEnd = function ( url ) {
-
-			itemsLoaded ++;
-
-			if ( scope.onProgress !== undefined ) {
-
-				scope.onProgress( url, itemsLoaded, itemsTotal );
-
-			}
-
-			if ( itemsLoaded === itemsTotal ) {
-
-				isLoading = false;
-
-				if ( scope.onLoad !== undefined ) {
-
-					scope.onLoad();
-
-				}
-
-			}
-
-		};
-
-		this.itemError = function ( url ) {
-
-			if ( scope.onError !== undefined ) {
-
-				scope.onError( url );
-
-			}
-
-		};
-
-		this.resolveURL = function ( url ) {
-
-			if ( urlModifier ) {
-
-				return urlModifier( url );
-
-			}
-
-			return url;
-
-		};
-
-		this.setURLModifier = function ( transform ) {
-
-			urlModifier = transform;
-
-			return this;
-
-		};
-
-		this.addHandler = function ( regex, loader ) {
-
-			handlers.push( regex, loader );
-
-			return this;
-
-		};
-
-		this.removeHandler = function ( regex ) {
-
-			const index = handlers.indexOf( regex );
-
-			if ( index !== - 1 ) {
-
-				handlers.splice( index, 2 );
-
-			}
-
-			return this;
-
-		};
-
-		this.getHandler = function ( file ) {
-
-			for ( let i = 0, l = handlers.length; i < l; i += 2 ) {
-
-				const regex = handlers[ i ];
-				const loader = handlers[ i + 1 ];
-
-				if ( regex.global ) regex.lastIndex = 0; // see #17920
-
-				if ( regex.test( file ) ) {
-
-					return loader;
-
-				}
-
-			}
-
-			return null;
-
-		};
-
-	}
-
-}
-
-const DefaultLoadingManager = /*@__PURE__*/ new LoadingManager();
-
-class Loader {
-
-	constructor( manager ) {
-
-		this.manager = ( manager !== undefined ) ? manager : DefaultLoadingManager;
-
-		this.crossOrigin = 'anonymous';
-		this.withCredentials = false;
-		this.path = '';
-		this.resourcePath = '';
-		this.requestHeader = {};
-
-	}
-
-	load( /* url, onLoad, onProgress, onError */ ) {}
-
-	loadAsync( url, onProgress ) {
-
-		const scope = this;
-
-		return new Promise( function ( resolve, reject ) {
-
-			scope.load( url, resolve, onProgress, reject );
-
-		} );
-
-	}
-
-	parse( /* data */ ) {}
-
-	setCrossOrigin( crossOrigin ) {
-
-		this.crossOrigin = crossOrigin;
-		return this;
-
-	}
-
-	setWithCredentials( value ) {
-
-		this.withCredentials = value;
-		return this;
-
-	}
-
-	setPath( path ) {
-
-		this.path = path;
-		return this;
-
-	}
-
-	setResourcePath( resourcePath ) {
-
-		this.resourcePath = resourcePath;
-		return this;
-
-	}
-
-	setRequestHeader( requestHeader ) {
-
-		this.requestHeader = requestHeader;
-		return this;
-
-	}
-
-}
-
-class ImageLoader extends Loader {
-
-	constructor( manager ) {
-
-		super( manager );
-
-	}
-
-	load( url, onLoad, onProgress, onError ) {
-
-		if ( this.path !== undefined ) url = this.path + url;
-
-		url = this.manager.resolveURL( url );
-
-		const scope = this;
-
-		const cached = Cache.get( url );
-
-		if ( cached !== undefined ) {
-
-			scope.manager.itemStart( url );
-
-			setTimeout( function () {
-
-				if ( onLoad ) onLoad( cached );
-
-				scope.manager.itemEnd( url );
-
-			}, 0 );
-
-			return cached;
-
-		}
-
-		const image = createElementNS( 'img' );
-
-		function onImageLoad() {
-
-			removeEventListeners();
-
-			Cache.add( url, this );
-
-			if ( onLoad ) onLoad( this );
-
-			scope.manager.itemEnd( url );
-
-		}
-
-		function onImageError( event ) {
-
-			removeEventListeners();
-
-			if ( onError ) onError( event );
-
-			scope.manager.itemError( url );
-			scope.manager.itemEnd( url );
-
-		}
-
-		function removeEventListeners() {
-
-			image.removeEventListener( 'load', onImageLoad, false );
-			image.removeEventListener( 'error', onImageError, false );
-
-		}
-
-		image.addEventListener( 'load', onImageLoad, false );
-		image.addEventListener( 'error', onImageError, false );
-
-		if ( url.slice( 0, 5 ) !== 'data:' ) {
-
-			if ( this.crossOrigin !== undefined ) image.crossOrigin = this.crossOrigin;
-
-		}
-
-		scope.manager.itemStart( url );
-
-		image.src = url;
-
-		return image;
-
-	}
-
-}
-
-class TextureLoader$1 extends Loader {
-
-	constructor( manager ) {
-
-		super( manager );
-
-	}
-
-	load( url, onLoad, onProgress, onError ) {
-
-		const texture = new Texture();
-
-		const loader = new ImageLoader( this.manager );
-		loader.setCrossOrigin( this.crossOrigin );
-		loader.setPath( this.path );
-
-		loader.load( url, function ( image ) {
-
-			texture.image = image;
-			texture.needsUpdate = true;
-
-			if ( onLoad !== undefined ) {
-
-				onLoad( texture );
-
-			}
-
-		}, onProgress, onError );
-
-		return texture;
 
 	}
 
@@ -29144,112 +28776,6 @@ function now() {
 
 }
 
-class Raycaster {
-
-	constructor( origin, direction, near = 0, far = Infinity ) {
-
-		this.ray = new Ray( origin, direction );
-		// direction is assumed to be normalized (for accurate distance calculations)
-
-		this.near = near;
-		this.far = far;
-		this.camera = null;
-		this.layers = new Layers();
-
-		this.params = {
-			Mesh: {},
-			Line: { threshold: 1 },
-			LOD: {},
-			Points: { threshold: 1 },
-			Sprite: {}
-		};
-
-	}
-
-	set( origin, direction ) {
-
-		// direction is assumed to be normalized (for accurate distance calculations)
-
-		this.ray.set( origin, direction );
-
-	}
-
-	setFromCamera( coords, camera ) {
-
-		if ( camera.isPerspectiveCamera ) {
-
-			this.ray.origin.setFromMatrixPosition( camera.matrixWorld );
-			this.ray.direction.set( coords.x, coords.y, 0.5 ).unproject( camera ).sub( this.ray.origin ).normalize();
-			this.camera = camera;
-
-		} else if ( camera.isOrthographicCamera ) {
-
-			this.ray.origin.set( coords.x, coords.y, ( camera.near + camera.far ) / ( camera.near - camera.far ) ).unproject( camera ); // set origin in plane of camera
-			this.ray.direction.set( 0, 0, - 1 ).transformDirection( camera.matrixWorld );
-			this.camera = camera;
-
-		} else {
-
-			console.error( 'THREE.Raycaster: Unsupported camera type: ' + camera.type );
-
-		}
-
-	}
-
-	intersectObject( object, recursive = true, intersects = [] ) {
-
-		intersectObject( object, this, intersects, recursive );
-
-		intersects.sort( ascSort );
-
-		return intersects;
-
-	}
-
-	intersectObjects( objects, recursive = true, intersects = [] ) {
-
-		for ( let i = 0, l = objects.length; i < l; i ++ ) {
-
-			intersectObject( objects[ i ], this, intersects, recursive );
-
-		}
-
-		intersects.sort( ascSort );
-
-		return intersects;
-
-	}
-
-}
-
-function ascSort( a, b ) {
-
-	return a.distance - b.distance;
-
-}
-
-function intersectObject( object, raycaster, intersects, recursive ) {
-
-	if ( object.layers.test( raycaster.layers ) ) {
-
-		object.raycast( raycaster, intersects );
-
-	}
-
-	if ( recursive === true ) {
-
-		const children = object.children;
-
-		for ( let i = 0, l = children.length; i < l; i ++ ) {
-
-			intersectObject( children[ i ], raycaster, intersects, true );
-
-		}
-
-	}
-
-}
-
 if ( typeof __THREE_DEVTOOLS__ !== 'undefined' ) {
 
 	__THREE_DEVTOOLS__.dispatchEvent( new CustomEvent( 'register', { detail: {
@@ -29306,82 +28832,57 @@ class Renderer {
     }
 }
 
-const clock = new Clock();
 class Loop {
     constructor(camera, scene, renderer) {
+        this.clock = new Clock();
         this.camera = camera.get();
         this.scene = scene.get();
         this.renderer = renderer.get();
         this.updatable = [];
     }
     start() {
+        this.clock.start();
         this.renderer.setAnimationLoop((t) => {
             this.tick();
             this.renderer.render(this.scene, this.camera);
         });
     }
     stop() {
+        this.clock.stop();
         this.renderer.setAnimationLoop(null);
     }
     tick() {
-        const delta = clock.getDelta();
+        const delta = this.clock.getDelta();
         for (const object of this.updatable) {
             object.tick(delta);
         }
     }
 }
 
-const minFor = (value, count, extend) => {
-    value = Math.round(value * count) - extend;
-    if (value < 0)
-        value = 0;
-    return value;
-};
-const maxFor = (value, count, extend) => {
-    value = Math.round(value * count) + extend;
-    if (value > (count - 1))
-        value = count - 1;
-    return value;
-};
-const tilesFor = (level, levelData, bounds) => {
-    var _a, _b;
-    if (!((_a = bounds === null || bounds === void 0 ? void 0 : bounds.x) === null || _a === void 0 ? void 0 : _a.min) && !((_b = bounds === null || bounds === void 0 ? void 0 : bounds.x) === null || _b === void 0 ? void 0 : _b.max))
+const sides = ['f', 'b', 'l', 'r', 'u', 'd'];
+// Work in image pixels until the last step. At level 15 a rounded world-space
+// tile width would select a different column thousands of pixels away.
+function tilesFor(level, { tileSize, size }, bounds) {
+    if (!bounds?.x || !bounds?.y)
         return [];
-    const { tileSize, size } = levelData;
-    const tileBaseSize = pano.tileBase + pano.maxLevels - level;
-    const tileSizePart = Math.round(tileSize / (size / tileBaseSize) * 1000) / 1000;
+    const units = (pano.tileBase + pano.maxLevels - level) / size;
+    const count = Math.ceil(size / tileSize);
+    const index = (value) => MathUtils.clamp(Math.floor(value * size / tileSize), 0, count - 1);
     const tiles = [];
-    const max = Math.ceil(tileBaseSize / tileSizePart);
-    let xMin = minFor(bounds.x.min, max, 2);
-    let xMax = maxFor(bounds.x.max, max, 2);
-    let yMin = minFor(bounds.y.min, max, 2);
-    let yMax = maxFor(bounds.y.max, max, 2);
-    for (var x = xMin; x <= xMax; x++) {
-        for (var y = yMin; y <= yMax; y++) {
-            if (x >= xMin && x <= xMax && y >= yMin && y <= yMax) {
-                const offsetX = x * tileSizePart;
-                const offsetY = y * tileSizePart;
-                const width = ((x + 1) * tileSizePart) > tileBaseSize ? (tileBaseSize - x * tileSizePart) : tileSizePart;
-                const height = ((y + 1) * tileSizePart) > tileBaseSize ? (tileBaseSize - y * tileSizePart) : tileSizePart;
-                tiles.push({ x, y, offsetX, offsetY, width, height });
-            }
+    for (let x = index(bounds.x.min); x <= index(bounds.x.max); x++) {
+        for (let y = index(bounds.y.min); y <= index(bounds.y.max); y++) {
+            tiles.push({
+                x, y, offsetX: x * tileSize * units, offsetY: y * tileSize * units,
+                width: Math.min(tileSize, size - x * tileSize) * units,
+                height: Math.min(tileSize, size - y * tileSize) * units
+            });
         }
     }
     return tiles;
-};
-const normLng = (lng) => {
-    while (lng > 360)
-        lng -= 360;
-    while (lng < 0)
-        lng += 360;
-    return lng;
-};
+}
+const normLng = (lng) => ((lng % 360) + 360) % 360;
+const normLat = (lat) => MathUtils.clamp(lat, -90, 90);
 
-var TouchType;
-(function (TouchType) {
-    TouchType[TouchType["Touch"] = 0] = "Touch";
-    TouchType[TouchType["Zoom"] = 1] = "Zoom";
-})(TouchType || (TouchType = {}));
 class Controls {
     constructor(camera, canvas) {
         this.camera = camera;
@@ -29389,202 +28890,138 @@ class Controls {
         this.tween = true;
         this.fovMax = controls.fovMax;
         this.fovMin = controls.fovMin;
-        this.isInteracting = false;
-        this.onMouseDownMouseX = 0;
-        this.onMouseDownMouseY = 0;
         this.lng = 90;
-        this.lngVector = 90;
-        this.onMouseDownLng = 0;
         this.lat = 0;
-        this.latVector = 0;
-        this.onMouseDownLat = 0;
-        this.phi = 0;
-        this.theta = 0;
         this.fov = 70;
-        this.fovVector = 70;
-        this.init();
+        this.target = this.current();
+        this.pointers = new Map();
+        this.distance = 0;
+        this.moved = false;
+        this.listeners = new AbortController();
+        this.down = (e) => {
+            if (e.button !== 0 || this.pointers.size >= 2)
+                return;
+            e.preventDefault();
+            this.canvas.setPointerCapture(e.pointerId);
+            this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            this.target = this.current();
+            this.moved = this.pointers.size > 1;
+            this.rebase();
+        };
+        this.move = (e) => {
+            if (!this.pointers.has(e.pointerId))
+                return;
+            if (e.pointerType === 'mouse' && !(e.buttons & 1))
+                return this.cancel(e);
+            this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            const [a, b] = this.pointers.values();
+            if (b) {
+                const distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+                this.target.fov = MathUtils.clamp(this.start.fov * this.distance / distance, this.fovMin, this.fovMax);
+            }
+            else {
+                const dx = this.anchor.x - a.x, dy = a.y - this.anchor.y;
+                if (!this.moved && Math.hypot(dx, dy) < 3)
+                    return;
+                this.moved = true;
+                const scale = this.start.fov * controls.moveFactor / Math.max(1, this.canvas.clientWidth);
+                this.target.lng = this.start.lng + dx * scale;
+                this.target.lat = normLat(this.start.lat + dy * scale);
+            }
+            if (!this.tween || e.pointerType !== 'mouse')
+                this.apply(1);
+        };
+        this.up = (e) => {
+            if (!this.pointers.has(e.pointerId))
+                return;
+            const click = !this.moved && e.button === 0 &&
+                Math.hypot(e.clientX - this.anchor.x, e.clientY - this.anchor.y) < 3;
+            this.cancel(e);
+            if (click)
+                this.canvas.dispatchEvent(new CustomEvent('panoClick', { detail: e }));
+        };
+        this.cancel = (e) => {
+            if (!this.pointers.delete(e.pointerId))
+                return;
+            if (this.canvas.hasPointerCapture(e.pointerId))
+                this.canvas.releasePointerCapture(e.pointerId);
+            this.moved = true;
+            if (this.isInteracting)
+                this.rebase();
+        };
+        this.reset = () => {
+            for (const id of this.pointers.keys()) {
+                if (this.canvas.hasPointerCapture(id))
+                    this.canvas.releasePointerCapture(id);
+            }
+            this.pointers.clear();
+            this.target = this.current();
+        };
+        this.wheel = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const units = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.canvas.clientHeight : 1;
+            const factor = Math.exp(MathUtils.clamp(e.deltaY * units / 1000, -2, 2));
+            this.target.fov = MathUtils.clamp(this.target.fov * factor, this.fovMin, this.fovMax);
+            if (!this.tween)
+                this.apply(1);
+        };
+        const options = { signal: this.listeners.signal };
+        canvas.style.touchAction = 'none';
+        canvas.style.userSelect = 'none';
+        canvas.addEventListener('pointerdown', this.down, options);
+        canvas.addEventListener('pointermove', this.move, options);
+        canvas.addEventListener('pointerup', this.up, options);
+        canvas.addEventListener('pointercancel', this.cancel, options);
+        canvas.addEventListener('lostpointercapture', this.cancel, options);
+        canvas.addEventListener('wheel', this.wheel, { ...options, passive: false });
+        window.addEventListener('blur', this.reset, options);
+        camera.lookAt(this.lat, this.lng);
     }
-    init() {
-        this.onTouchStartHandler = this.onTouchStart.bind(this);
-        this.onClickHandler = this.onClick.bind(this);
-        this.onMouseDownHandler = this.onMouseDown.bind(this);
-        this.onMouseWheelHandler = this.onMouseWheel.bind(this);
-        this.canvas.addEventListener('touchstart', this.onTouchStartHandler);
-        this.canvas.addEventListener('click', this.onClickHandler);
-        this.canvas.addEventListener('mousedown', this.onMouseDownHandler);
-        this.canvas.addEventListener('mousewheel', this.onMouseWheelHandler);
-        this.camera.lookAt(this.lat, this.lng);
+    get isInteracting() { return this.pointers.size > 0; }
+    current() { return { lat: this.lat, lng: this.lng, fov: this.fov }; }
+    position() { return { lat: this.lat, lng: normLng(this.lng), fov: this.fov }; }
+    setTween(enabled) {
+        this.tween = enabled;
+        this.target = this.current();
     }
-    setTween(tween) {
-        this.tween = tween;
-    }
-    position() {
-        return { lat: this.lat, lng: normLng(this.lng), fov: this.fov };
+    rebase() {
+        const [a, b] = this.pointers.values();
+        this.start = this.current();
+        this.anchor = a;
+        this.distance = b ? Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) : 0;
     }
     tick(delta) {
-        if (this.isInteracting === false) ;
-        this.lat = Math.max(-90, Math.min(89.9999999999, this.lat));
-        if (this.tween) {
-            if (this.fovVector != this.fov) {
-                let diff = (this.fov - this.fovVector) / 10;
-                if (Math.abs(this.fovVector / diff) > 500000) {
-                    this.fov = this.fovVector;
-                }
-                else {
-                    this.fov = this.fov - diff;
-                }
-                this.onFovChanged();
-            }
-            let posChanged = false;
-            if (this.latVector != this.lat) {
-                let diff = (this.lat - this.latVector) / 10;
-                if (Math.abs(this.fov / diff) > 100000) {
-                    this.lat = this.latVector;
-                }
-                else {
-                    this.lat = this.lat - diff;
-                }
-                posChanged = true;
-            }
-            if (this.lngVector != this.lng) {
-                let diff = (this.lng - this.lngVector) / 10;
-                if (Math.abs(this.fov / diff) > 100000) {
-                    this.lng = this.lngVector;
-                }
-                else {
-                    this.lng = this.lng - diff;
-                }
-                posChanged = true;
-            }
-            if (posChanged)
-                this.onPosChanged();
+        if (this.tween)
+            this.apply(1 - Math.exp(-9 * delta));
+    }
+    apply(alpha) {
+        const approach = (from, to) => Math.abs(to - from) < Math.max(1e-9, this.fov / 10000) ? to : from + (to - from) * alpha;
+        const lat = approach(this.lat, this.target.lat);
+        const lng = approach(this.lng, this.target.lng);
+        const fov = approach(this.fov, this.target.fov);
+        const moved = lat !== this.lat || lng !== this.lng;
+        const zoomed = fov !== this.fov;
+        if (moved) {
+            this.lng = lng;
+            this.lat = lat;
+            this.camera.lookAt(lat, lng);
+        }
+        if (zoomed) {
+            this.fov = fov;
+            this.camera.setFov(fov);
+        }
+        if (moved || zoomed) {
+            this.canvas.dispatchEvent(new Event('viewChanged'));
+            if (moved)
+                this.canvas.dispatchEvent(new CustomEvent('cameraMove', { detail: { lat, lng: normLng(lng) } }));
+            if (zoomed)
+                this.canvas.dispatchEvent(new CustomEvent('fovChanged', { detail: { fov } }));
         }
     }
-    // Touch events
-    onTouchStart(e) {
-        var touches = e.touches;
-        if (touches.length == 1) {
-            this.touchType = TouchType.Touch;
-        }
-        else if (touches.length == 2) {
-            this.touchType = TouchType.Zoom;
-        }
-        if (this.touchType == TouchType.Touch && e.type == 'touchstart') {
-            var touch = touches[0];
-            this.isInteracting = true;
-            this.onMouseDownMouseX = touch.pageX;
-            this.onMouseDownMouseY = touch.pageY;
-            this.onMouseDownLng = this.lng;
-            this.onMouseDownLat = this.lat;
-        }
-        if (this.touchType == TouchType.Zoom) {
-            this.onTouchDist = Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY);
-            this.onTouchFov = this.fov;
-        }
-        this.onTouchMoveHandler = this.onTouchMove.bind(this);
-        this.onTouchUpHandler = this.onTouchUp.bind(this);
-        this.canvas.addEventListener('touchmove', this.onTouchMoveHandler);
-        this.canvas.addEventListener('touchend', this.onTouchUpHandler);
-        this.canvas.addEventListener('touchcancel', this.onTouchUpHandler);
-        e.preventDefault();
-    }
-    onTouchMove(e) {
-        var touches = e.touches;
-        var newTouchType;
-        if (touches.length == 1) {
-            newTouchType = TouchType.Touch;
-        }
-        else if (touches.length == 2) {
-            newTouchType = TouchType.Zoom;
-        }
-        if (this.touchType != newTouchType) {
-            return null;
-        }
-        if (this.touchType == TouchType.Touch && e.type == 'touchmove') {
-            var touch = touches[0];
-            this.lng = (this.onMouseDownMouseX - touch.pageX) * this.camera.get().fov * controls.moveFactor / this.canvas.clientWidth + this.onMouseDownLng;
-            this.lat = (touch.pageY - this.onMouseDownMouseY) * this.camera.get().fov * controls.moveFactor / this.canvas.clientWidth + this.onMouseDownLat;
-            this.latVector = this.lat;
-            this.lngVector = this.lng;
-            this.onPosChanged();
-        }
-        if (this.touchType == TouchType.Zoom && e.type == 'touchmove') {
-            var dist = Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY);
-            var diff = this.onTouchDist - dist;
-            this.fov = MathUtils.clamp(this.onTouchFov + diff * this.onTouchFov / 500, this.fovMin, this.fovMax);
-            this.fovVector = this.fov;
-            this.onFovChanged();
-        }
-    }
-    onTouchUp(e) {
-        this.isInteracting = false;
-        this.canvas.removeEventListener('touchmove', this.onTouchMoveHandler);
-        this.canvas.removeEventListener('touchend', this.onTouchUpHandler);
-        this.canvas.removeEventListener('touchcancel', this.onTouchMoveHandler);
-        this.touchType = null;
-        if (e.changedTouches.length == 1) {
-            const touch = e.changedTouches[0];
-            if (touch.clientX == this.onMouseDownMouseX && touch.clientY == this.onMouseDownMouseY) {
-                this.onTap(e);
-            }
-        }
-    }
-    onTap(e) {
-        console.log('onTap');
-    }
-    // mouse events
-    onMouseDown(e) {
-        this.isInteracting = true;
-        this.onMouseDownMouseX = e.clientX;
-        this.onMouseDownMouseY = e.clientY;
-        this.onMouseDownLng = this.lng;
-        this.onMouseDownLat = this.lat;
-        this.onMouseMoveHandler = this.onMouseMove.bind(this);
-        this.onMouseUpHandler = this.onMouseUp.bind(this);
-        this.canvas.addEventListener('mousemove', this.onMouseMoveHandler);
-        this.canvas.addEventListener('mouseup', this.onMouseUpHandler);
-        this.canvas.addEventListener('mouseleave', this.onMouseUpHandler);
-    }
-    onMouseMove(e) {
-        if (this.tween) {
-            this.lngVector = (this.onMouseDownMouseX - e.clientX) * this.camera.get().fov * controls.moveFactor / this.canvas.clientWidth + this.onMouseDownLng;
-            this.latVector = (e.clientY - this.onMouseDownMouseY) * this.camera.get().fov * controls.moveFactor / this.canvas.clientWidth + this.onMouseDownLat;
-        }
-        else {
-            this.lng = (this.onMouseDownMouseX - e.clientX) * this.camera.get().fov * controls.moveFactor / this.canvas.clientWidth + this.onMouseDownLng;
-            this.lat = (e.clientY - this.onMouseDownMouseY) * this.camera.get().fov * controls.moveFactor / this.canvas.clientWidth + this.onMouseDownLat;
-            this.onPosChanged();
-        }
-    }
-    onMouseUp(e) {
-        this.isInteracting = false;
-        this.canvas.removeEventListener('mousemove', this.onMouseMoveHandler);
-        this.canvas.removeEventListener('mouseup', this.onMouseUpHandler);
-        this.canvas.removeEventListener('mouseleave', this.onMouseUpHandler);
-    }
-    onMouseWheel(e) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (this.tween) {
-            this.fovVector = MathUtils.clamp(this.fovVector + e.deltaY * this.fovVector / 1000, this.fovMin, this.fovMax);
-        }
-        else {
-            this.fov = MathUtils.clamp(this.fov + e.deltaY * this.fov / 1000, this.fovMin, this.fovMax);
-            this.onFovChanged();
-        }
-    }
-    onClick(e) {
-        if (e.clientX == this.onMouseDownMouseX && e.clientY == this.onMouseDownMouseY) {
-            this.canvas.dispatchEvent(new CustomEvent('panoClick', { detail: e }));
-        }
-    }
-    onFovChanged() {
-        this.camera.setFov(this.fov);
-        this.canvas.dispatchEvent(new CustomEvent('fovChanged', { detail: { fov: this.fov } }));
-    }
-    onPosChanged() {
-        this.camera.lookAt(this.lat, this.lng);
-        this.canvas.dispatchEvent(new CustomEvent('cameraMove', { detail: { lat: this.lat, lng: this.lng } }));
+    destroy() {
+        this.listeners.abort();
+        this.reset();
     }
 }
 
@@ -29593,25 +29030,33 @@ class Resizer {
         this.container = container;
         this.camera = camera;
         this.renderer = renderer;
+        this.setSize = () => {
+            const { clientWidth: width, clientHeight: height } = this.container;
+            if (!height || !width)
+                return;
+            this.camera.setAspect(width / height);
+            this.renderer.setSize();
+            this.renderer.get().domElement.dispatchEvent(new Event('viewChanged'));
+        };
         this.setSize();
-        window.addEventListener('resize', () => this.setSize());
+        window.addEventListener('resize', this.setSize);
+        if (typeof ResizeObserver !== 'undefined') {
+            this.observer = new ResizeObserver(this.setSize);
+            this.observer.observe(container);
+        }
     }
-    setSize() {
-        const aspect = this.container.clientWidth / this.container.clientHeight;
-        this.camera.setAspect(aspect);
-        this.renderer.setSize();
+    destroy() {
+        this.observer?.disconnect();
+        window.removeEventListener('resize', this.setSize);
     }
 }
 
 const { near, far, fov } = camera;
 class Camera {
     constructor(container) {
-        const aspect = container.clientWidth / container.clientHeight;
+        const aspect = (container.clientWidth || 1) / (container.clientHeight || 1);
         this.instance = new PerspectiveCamera(fov, aspect, near, far);
         this.instance.position.set(0, 0, 0);
-        this.tick = (delta) => {
-            console.log('camera tick');
-        };
     }
     setAspect(aspect) {
         this.instance.aspect = aspect;
@@ -29628,6 +29073,7 @@ class Camera {
         const y = 500 * Math.cos(phi);
         const z = 500 * Math.sin(phi) * Math.sin(theta);
         this.instance.lookAt(x, y, z);
+        this.instance.updateMatrixWorld();
     }
     setFov(fov) {
         this.instance.fov = fov;
@@ -29648,448 +29094,323 @@ class Scene {
 }
 
 class Sphere {
-    constructor(source, controls) {
+    constructor(source, controls, hooks) {
+        this.controls = controls;
+        this.image = new Image();
         const geometry = new SphereGeometry(pano.tileBase, 64, 64);
         geometry.scale(-1, 1, 1);
-        const texture = new TextureLoader$1().load(source, (texture) => {
-            const pd = texture.source.data.width / 360;
-            const fovMin = controls.canvas.clientWidth / pd;
-            controls.fovMin = fovMin / pano.pixelZoom;
-        });
-        const material = new MeshBasicMaterial({ map: texture });
-        this.instance = new Mesh(geometry, material);
-    }
-    get() {
-        return this.instance;
-    }
-}
-
-class TextureLoader extends Loader {
-    constructor(manager) {
-        super(manager);
-    }
-    load(url, onLoad, onProgress, onError) {
-        const texture = new Texture();
-        const loader = new ImageLoader(this.manager);
-        loader.setCrossOrigin(this.crossOrigin);
-        loader.setPath(this.path);
-        var image = loader.load(url, function (image) {
-            texture.image = image;
-            texture.needsUpdate = true;
-            if (onLoad !== undefined) {
-                onLoad(texture);
-            }
-        }, onProgress, onError);
-        texture.abort = () => {
-            if (image && typeof image.hasAttribute === 'function') {
-                image.src = '';
-            }
+        const map = new Texture();
+        this.instance = new Mesh(geometry, new MeshBasicMaterial({ map }));
+        this.image.crossOrigin = 'anonymous';
+        this.image.onload = () => {
+            map.image = this.image;
+            map.needsUpdate = true;
+            hooks.ready();
+            hooks.detail();
         };
-        return texture;
+        this.image.onerror = () => hooks.error(source, true);
+        this.image.src = source;
     }
-}
-function createTile(name, side, level, data, source) {
-    const url = typeof source == 'function' ? source()(side, level, data.x, data.y) : source;
-    const tileBaseSize = pano.tileBase + pano.maxLevels - level;
-    const half = tileBaseSize / 2;
-    const offsetX = data.width / 2 - half + data.offsetX;
-    const offsetY = half - data.height / 2 - data.offsetY;
-    const geometry = new PlaneGeometry(data.width, data.height);
-    let material;
-    material = new MeshBasicMaterial({ map: new TextureLoader().load(url), depthWrite: true, transparent: true, opacity: 1 });
-    material.side = DoubleSide;
-    const tile = new Mesh(geometry, material);
-    tile.name = name;
-    tile.position.set(offsetX, offsetY, 0);
-    return tile;
+    minFov() {
+        const width = Math.max(1, this.controls.canvas.clientWidth);
+        return Math.min(70, width * 360 / (this.image.naturalWidth * pano.pixelZoom));
+    }
+    get() { return this.instance; }
+    dispose() {
+        this.image.onload = this.image.onerror = null;
+        if (!this.image.complete)
+            this.image.removeAttribute('src');
+        this.instance.removeFromParent();
+        this.instance.geometry.dispose();
+        this.instance.material.map.dispose();
+        this.instance.material.dispose();
+    }
 }
 
-const sidePosition = (side, level) => {
-    const tileBaseSize = pano.tileBase + pano.maxLevels - level;
-    const half = tileBaseSize / 2;
-    if (side == 'f')
-        return [0, 0, half];
-    if (side == 'b')
-        return [0, 0, -half];
-    if (side == 'l')
-        return [half, 0, 0];
-    if (side == 'r')
-        return [-half, 0, 0];
-    if (side == 'u')
-        return [0, half, 0];
-    if (side == 'd')
-        return [0, -half, 0];
-    return [0, 0, 0];
+const q = Math.PI / 2;
+const rotations = {
+    f: [0, 2 * q, 0], b: [0, 0, 0], l: [0, -q, 0], r: [0, q, 0],
+    u: [-q, 2 * q, 0], d: [q, 2 * q, 0]
 };
-const sideRotation = (side) => {
-    if (side == 'f')
-        return [0, MathUtils.degToRad(180), 0];
-    if (side == 'b')
-        return [0, MathUtils.degToRad(0), 0];
-    if (side == 'l')
-        return [0, MathUtils.degToRad(-90), 0];
-    if (side == 'r')
-        return [0, MathUtils.degToRad(90), 0];
-    if (side == 'd')
-        return [MathUtils.degToRad(90), MathUtils.degToRad(180), 0];
-    if (side == 'u')
-        return [MathUtils.degToRad(-90), MathUtils.degToRad(180), 0];
-    return [0, 0, 0];
-};
-function createSide(side, level, tiles, source) {
+function createSide(side, level) {
     const group = new Group();
-    const position = sidePosition(side, level);
-    const rotation = sideRotation(side);
-    group.position.set(position[0], position[1], position[2]);
-    group.rotation.set(rotation[0], rotation[1], rotation[2]);
-    group.renderOrder = level + 1;
     group.name = level + '-' + side;
-    for (var i = 0; i < tiles.length; i++) {
-        const data = tiles[i];
-        const name = level + '-' + side + '-' + data.x + '-' + data.y;
-        group.add(createTile(name, side, level, data, source));
-    }
+    group.rotation.set(...rotations[side]);
+    group.translateZ(-(pano.tileBase + pano.maxLevels - level) / 2);
+    group.updateMatrix();
     return group;
 }
-function updateSide(group, side, level, tiles, source, meshes) {
-    for (var i = 0; i < tiles.length; i++) {
-        const data = tiles[i];
-        const name = level + '-' + side + '-' + data.x + '-' + data.y;
-        if (!group.getObjectByName(name)) {
-            group.add(createTile(name, side, level, data, source));
+// Clip the face quad to all six camera planes. Keep UVs at each intersection
+// so even a sliver at a cube seam maps to the correct high-resolution tiles.
+function faceBounds(group, level, frustum) {
+    const size = pano.tileBase + pano.maxLevels - level;
+    let points = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => ({
+        x, y, p: new Vector3((x - .5) * size, (.5 - y) * size, 0).applyMatrix4(group.matrix)
+    }));
+    for (const plane of frustum.planes) {
+        const polygon = [];
+        for (let i = 0; i < points.length; i++) {
+            const a = points[i], b = points[(i + 1) % points.length];
+            const da = plane.distanceToPoint(a.p), db = plane.distanceToPoint(b.p);
+            if (da >= 0)
+                polygon.push(a);
+            if ((da < 0) !== (db < 0)) {
+                const t = da / (da - db);
+                polygon.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, p: a.p.clone().lerp(b.p, t) });
+            }
         }
+        if (!polygon.length)
+            return null;
+        points = polygon;
     }
-    for (var i = group.children.length - 1; i >= 0; i--) {
-        if (!meshes.includes(group.children[i].name)) {
-            const tile = group.children[i];
-            const material = tile.material;
-            const texture = material.map;
-            texture.abort();
-            tile.geometry.dispose();
-            material.dispose();
-            group.remove(tile);
-        }
-    }
+    const range = (k) => {
+        const values = points.map(p => p[k]);
+        return { min: Math.min(...values), max: Math.max(...values) };
+    };
+    return { x: range('x'), y: range('y') };
 }
 function deleteSide(group) {
-    for (var i = group.children.length - 1; i >= 0; i--) {
-        const tile = group.children[i];
-        tile.material.map.abort();
-        tile.geometry.dispose();
-        tile.material.dispose();
-        group.remove(tile);
+    for (const tile of [...group.children])
+        tile.dispose();
+    group.removeFromParent();
+}
+
+class Tile extends Mesh {
+    constructor(name, level, data, url, done) {
+        const texture = new Texture();
+        texture.generateMipmaps = false;
+        texture.minFilter = LinearFilter;
+        super(new PlaneGeometry(data.width, data.height), new MeshBasicMaterial({ map: texture }));
+        this.image = new Image();
+        this.loaded = false;
+        this.failed = false;
+        this.name = name;
+        const half = (pano.tileBase + pano.maxLevels - level) / 2;
+        this.position.set(data.width / 2 - half + data.offsetX, half - data.height / 2 - data.offsetY, 0);
+        this.visible = false;
+        this.image.crossOrigin = 'anonymous';
+        this.image.onload = () => {
+            texture.image = this.image;
+            texture.needsUpdate = true;
+            this.loaded = this.visible = true;
+            done();
+        };
+        this.image.onerror = () => {
+            this.failed = true;
+            done();
+        };
+        this.image.src = url;
+    }
+    dispose() {
+        this.image.onload = this.image.onerror = null;
+        if (!this.image.complete)
+            this.image.removeAttribute('src');
+        this.material.map.dispose();
+        this.material.dispose();
+        this.geometry.dispose();
+        this.removeFromParent();
     }
 }
 
-function createCube() {
-    const boxSize = pano.tileBase + pano.maxLevels + 2;
-    const geometry = new BoxGeometry(boxSize, boxSize, boxSize);
-    const material = new MeshBasicMaterial({ color: 0x00ff00 });
-    material.side = BackSide;
-    material.opacity = 1;
-    material.transparent = true;
-    return new Mesh(geometry, material);
-}
-
+const whole = { x: { min: 0, max: 1 }, y: { min: 0, max: 1 } };
 class Multires {
-    constructor(levels, source, controls) {
-        this.pixelsMin = 0.5;
-        this.pixelsMax = 5;
-        this.levels = levels;
-        this.source = source;
+    constructor(levels, source, controls, hooks) {
         this.controls = controls;
-        this.camera = controls.camera.get();
-        this.visible = {
-            pixels: [],
-            maxLevel: 0,
-            sides: {},
-            meshes: []
-        };
-        this.cube = createCube();
-        this.controls.canvas.addEventListener('cameraMove', this.onCameraMove.bind(this));
-        this.controls.canvas.addEventListener('fovChanged', this.onFovChanged.bind(this));
-    }
-    get() {
-        return this.instance;
-    }
-    createPano() {
+        this.hooks = hooks;
         this.instance = new Group();
-        this.instance.renderOrder = 2;
-        this.instance.name = 'multires-pano';
-        return this.instance;
-    }
-    pixelsBySize(size, fov) {
-        const height = this.controls.canvas.parentElement.clientHeight;
-        const number = height / (0.9 * fov * size / 100);
-        return {
-            number,
-            visible: number >= this.pixelsMin && number <= this.pixelsMax
+        this.faces = new Map();
+        this.ready = false;
+        this.detailed = false;
+        this.disposed = false;
+        this.update = () => {
+            if (this.disposed)
+                return;
+            const camera = this.controls.camera.get();
+            camera.updateMatrixWorld();
+            const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+            const target = Math.max(1, this.controls.canvas.clientHeight) * 100 / (.9 * camera.fov);
+            // One complete fallback plus the closest detailed level. Skip intermediate
+            // downloads when the user jumps directly to a deep zoom.
+            let detail = this.levels.findIndex(l => l.size >= target);
+            if (detail < 0)
+                detail = this.levels.length - 1;
+            const active = new Set();
+            for (const level of new Set([this.base, detail])) {
+                for (const side of sides) {
+                    const key = level + '-' + side;
+                    const face = this.faces.get(key) ?? createSide(side, level);
+                    const bounds = level === this.base ? whole : faceBounds(face, level, frustum);
+                    if (!bounds)
+                        continue;
+                    active.add(key);
+                    if (!this.faces.has(key)) {
+                        this.faces.set(key, face);
+                        this.instance.add(face);
+                    }
+                    else if (level === this.base)
+                        continue;
+                    const existing = new Map(face.children.map(tile => [tile.name, tile]));
+                    for (const data of tilesFor(level, this.levels[level], bounds)) {
+                        const name = [key, data.x, data.y].join('-');
+                        if (existing.delete(name))
+                            continue;
+                        const url = this.resolve(side, level, data.x, data.y);
+                        this.detailed = false;
+                        const tile = new Tile(name, level, data, url, () => {
+                            if (tile.failed)
+                                this.hooks.error(url, level === this.base && !this.ready);
+                            this.checkLoaded();
+                        });
+                        face.add(tile);
+                    }
+                    for (const tile of existing.values())
+                        tile.dispose();
+                }
+            }
+            for (const [key, face] of this.faces) {
+                if (!active.has(key)) {
+                    deleteSide(face);
+                    this.faces.delete(key);
+                }
+            }
+            this.checkLoaded();
         };
-    }
-    minFov(size, max) {
-        const height = this.controls.canvas.parentElement.clientHeight;
-        return (height * 100) / (size * 0.9 * max);
-    }
-    pointSideXY(point) {
-        const size = (pano.maxLevels + pano.tileBase + 2);
-        const mul = 1000000;
-        const hs = size / 2;
-        const hsMul = (hs * mul);
-        const x = Math.round(point.x * mul);
-        const y = Math.round(point.y * mul);
-        const z = Math.round(point.z * mul);
-        if (z === hsMul)
-            return { side: 'f', x: 1 - (point.x + hs) / size, y: 1 - (point.y + hs) / size };
-        if (z === -hsMul)
-            return { side: 'b', x: (point.x + hs) / size, y: 1 - (point.y + hs) / size };
-        if (x === hsMul)
-            return { side: 'l', x: (point.z + hs) / size, y: 1 - (point.y + hs) / size };
-        if (x === -hsMul)
-            return { side: 'r', x: (hs - point.z) / size, y: 1 - (point.y + hs) / size };
-        if (y === hsMul)
-            return { side: 'u', x: 1 - (point.x + hs) / size, y: (point.z + hs) / size };
-        if (y === -hsMul)
-            return { side: 'd', x: 1 - (point.x + hs) / size, y: 1 - (point.z + hs) / size };
-    }
-    sidesBounds() {
-        const sides = {};
-        for (var i = 0; i < this.visible.points.length; i++) {
-            let point = this.visible.points[i];
-            const sideXY = this.pointSideXY(point);
-            if (!sides[sideXY.side])
-                sides[sideXY.side] = { points: [], bounds: { x: {}, y: {} } };
-            sides[sideXY.side].points.push({ x: sideXY.x, y: sideXY.y });
+        this.levels = levels.map(l => ({ ...l }));
+        if (!levels.length || levels.length > pano.maxLevels || levels.some((l, i) => !Number.isSafeInteger(l.size) || !Number.isSafeInteger(l.tileSize) ||
+            l.tileSize <= 0 || l.size <= 0 || (i > 0 && levels[i - 1].size >= l.size))) {
+            throw new RangeError('Expected 1–16 increasing cube levels with positive integer sizes');
         }
-        for (var side in sides) {
-            for (var i = 0; i < sides[side].points.length; i++) {
-                let point = sides[side].points[i];
-                if (!sides[side].bounds.x.min || sides[side].bounds.x.min > point.x)
-                    sides[side].bounds.x.min = point.x;
-                if (!sides[side].bounds.x.max || sides[side].bounds.x.max < point.x)
-                    sides[side].bounds.x.max = point.x;
-                if (!sides[side].bounds.y.min || sides[side].bounds.y.min > point.y)
-                    sides[side].bounds.y.min = point.y;
-                if (!sides[side].bounds.y.max || sides[side].bounds.y.max < point.y)
-                    sides[side].bounds.y.max = point.y;
-            }
+        this.base = Math.max(0, levels.findIndex(l => l.fallback));
+        const fallback = levels[this.base];
+        if (Math.ceil(fallback.size / fallback.tileSize) > 8)
+            throw new RangeError('Provide a smaller fallback level (up to 8 × 8 tiles per face)');
+        this.resolve = typeof source === 'string' ? () => source : source();
+        this.instance.name = 'multires-pano';
+        this.controls.canvas.addEventListener('viewChanged', this.update);
+        try {
+            this.update();
         }
-        return sides;
-    }
-    screenPoints(max, size) {
-        let screenPoints = [];
-        let points = [];
-        const min = -max;
-        const step = (max - min) / (size - 1);
-        for (var x = min; x <= max; x += step) {
-            for (var y = min; y <= max; y += step) {
-                screenPoints.push(new Vector2(x, y));
-            }
-        }
-        const raycaster = new Raycaster();
-        for (var i in screenPoints) {
-            raycaster.setFromCamera(screenPoints[i], this.camera);
-            points.push(raycaster.intersectObject(this.cube)[0].point);
-        }
-        return points;
-    }
-    sidesVisibleTiles() {
-        this.visible.meshes = [];
-        const sides = ['f', 'b', 'u', 'd', 'l', 'r'];
-        for (var level in this.visible.pixels) {
-            const levelInt = parseInt(level);
-            if (this.visible.pixels[level].visible) {
-                for (var side in this.visible.sides) {
-                    if (!this.visible.sides[side].tiles) {
-                        this.visible.sides[side].tiles = {};
-                    }
-                    this.visible.sides[side].tiles[level] = tilesFor(levelInt, this.levels[level], this.levels[level].fallback ? { x: { min: -1.1, max: 1.1 }, y: { min: -1.1, max: 1.1 } } : this.visible.sides[side].bounds);
-                    this.visible.meshes.push(level + '-' + side);
-                    this.visible.meshes = [...this.visible.meshes, ...this.visible.sides[side].tiles[level].map(item => level + '-' + side + '-' + item.x + '-' + item.y)];
-                }
-                if (this.levels[level].fallback) {
-                    for (var i in sides) {
-                        const side = sides[i];
-                        if (!this.visible.sides[side]) {
-                            this.visible.sides[side] = { tiles: {} };
-                            this.visible.sides[side].tiles[level] = tilesFor(levelInt, this.levels[level], { x: { min: -1.1, max: 1.1 }, y: { min: -1.1, max: 1.1 } });
-                            this.visible.meshes.push(level + '-' + side);
-                            this.visible.meshes = [...this.visible.meshes, ...this.visible.sides[side].tiles[level].map(item => level + '-' + side + '-' + item.x + '-' + item.y)];
-                        }
-                    }
-                }
-            }
+        catch (error) {
+            this.dispose();
+            throw error;
         }
     }
-    onCameraMove(e) {
-        this.updatePosition();
+    get() { return this.instance; }
+    minFov() {
+        const { size } = this.levels[this.levels.length - 1];
+        return Math.min(70, Math.max(1, this.controls.canvas.clientHeight) * 100 / (size * .9 * pano.pixelZoom));
     }
-    onFovChanged(e) {
-        this.updatePosition();
-    }
-    updatePosition() {
-        const pos = this.controls.position();
-        this.onPosFovChanged(pos);
-        this.addUpdateVisible();
-        if (this.camera.fov != pos.fov) {
-            this.camera.fov = pos.fov;
-            this.camera.updateProjectionMatrix();
+    checkLoaded() {
+        if (this.disposed)
+            return;
+        const complete = (g) => g.children.every(t => t.loaded);
+        if (!this.ready && sides.every(s => complete(this.faces.get(this.base + '-' + s)))) {
+            this.ready = true;
+            this.hooks.ready();
+        }
+        if (this.ready && !this.detailed && !this.disposed && [...this.faces.values()].every(complete)) {
+            this.detailed = true;
+            this.hooks.detail();
         }
     }
-    onPosFovChanged(pos) {
-        this.calcVisibleData(pos);
-    }
-    calcVisibleData(pos) {
-        const levels = this.levels.length;
-        let hasVisible = false;
-        let maxLevel = 0;
-        for (var i = 0; i < levels; i++) {
-            const item = this.pixelsBySize(this.levels[i].size, pos.fov);
-            if (this.levels[i].fallback)
-                item.visible = true;
-            if (item.visible && !hasVisible)
-                hasVisible = true;
-            if (item.visible && i > maxLevel)
-                maxLevel = i;
-            this.visible.pixels[i] = item;
-        }
-        const lastLevel = this.visible.pixels.length - 1;
-        if (lastLevel
-            && !this.visible.pixels[lastLevel].visible
-            && this.visible.pixels[lastLevel].number > this.pixelsMax) {
-            this.visible.pixels[lastLevel].visible = true;
-        }
-        this.visible.maxLevel = maxLevel;
-        if (!hasVisible) {
-            if (this.visible.pixels[0].number < this.pixelsMin)
-                this.visible.pixels[0].visible = true;
-            if (this.visible.pixels[levels - 1].number > this.pixelsMax)
-                this.visible.pixels[levels - 1].visible = true;
-        }
-        this.visible.points = this.screenPoints(1.1, 5);
-        this.visible.sides = this.sidesBounds();
-        this.controls.fovMin = this.minFov(this.levels[lastLevel].size, pano.pixelZoom);
-        this.sidesVisibleTiles();
-    }
-    addUpdateVisible() {
-        for (var side in this.visible.sides) {
-            for (var level in this.visible.sides[side].tiles) {
-                const tiles = this.visible.sides[side].tiles[level];
-                const name = level + '-' + side;
-                const group = this.instance.getObjectByName(name);
-                if (group) {
-                    updateSide(group, side, parseInt(level), tiles, this.source, this.visible.meshes);
-                }
-                else {
-                    this.instance.add(createSide(side, parseInt(level), tiles, this.source));
-                }
-            }
-        }
-        const groups = this.instance.children.map(item => item.name);
-        for (var i = groups.length - 1; i >= 0; i--) {
-            const name = groups[i];
-            const [level] = name.split('-');
-            if (!this.visible.meshes.includes(name)
-                && !this.levels[level].fallback) {
-                const group = this.instance.getObjectByName(name);
-                if (group) {
-                    deleteSide(group);
-                    this.instance.remove(group);
-                }
-            }
-        }
-        return this.instance;
+    dispose() {
+        this.disposed = true;
+        this.controls.canvas.removeEventListener('viewChanged', this.update);
+        for (const face of this.faces.values())
+            deleteSide(face);
+        this.faces.clear();
+        this.instance.removeFromParent();
     }
 }
 
-class Pano {
-    constructor() { }
-    sphere(source, controls) {
-        this.instance = new Sphere(source, controls);
-        return this;
-    }
-    multires(levels, source, controls) {
-        this.instance = new Multires(levels, source, controls);
-        this.instance.createPano();
-        this.instance.updatePosition();
-        return this;
-    }
-    get() {
-        return this.instance.get();
-    }
-}
-
-//import { createPreview } from './components/pano/preview';
-//import { MultiResPano } from './components/pano/MultiResPano';
-//import { createHotspot, createHotspotXYZ } from './components/hotspot/hotspot';
-//import { PanoControls } from './systems/PanoControls.js';
 class Avansel {
-    constructor(container, levels, source) {
+    constructor(container) {
         this.container = container;
+        this.scene = new Scene();
+        this.destroyed = false;
+        this.updateLimits = () => {
+            if (this.pano)
+                this.controls.fovMin = this.pano.minFov();
+        };
+        if (!container)
+            throw new TypeError('A panorama container is required');
         this.renderer = new Renderer(container);
         this.canvas = this.renderer.get().domElement;
         this.camera = new Camera(container);
         this.resizer = new Resizer(container, this.camera, this.renderer);
-        this.scene = new Scene();
         this.loop = new Loop(this.camera, this.scene, this.renderer);
         this.controls = new Controls(this.camera, this.canvas);
         this.loop.updatable.push(this.controls);
+        this.canvas.addEventListener('viewChanged', this.updateLimits);
         this.render();
     }
-    sphere(source) {
-        this.pano = new Pano().sphere(source, this.controls);
-        this.scene.add(this.pano.get());
+    // Stage a replacement without hiding the last good panorama.
+    load(make) {
+        if (this.destroyed)
+            throw new Error('Viewer has been destroyed');
+        this.pending?.dispose();
+        this.pending = undefined;
+        const next = make({
+            ready: () => {
+                if (next !== this.pending)
+                    return;
+                this.pano?.dispose();
+                this.pano = next;
+                this.pending = undefined;
+                this.scene.add(next.get());
+                this.updateLimits();
+                this.render();
+            },
+            error: (url, fatal) => {
+                if (fatal && next === this.pending) {
+                    next.dispose();
+                    this.pending = undefined;
+                }
+                this.canvas.dispatchEvent(new CustomEvent('panoError', { detail: { url, fatal } }));
+            },
+            detail: () => { }
+        });
+        this.pending = next;
         return this;
+    }
+    sphere(source) {
+        if (!source)
+            throw new TypeError('A panorama URL is required');
+        return this.load(hooks => new Sphere(source, this.controls, hooks));
     }
     multires(levels, source) {
-        this.pano = new Pano().multires(levels, source, this.controls);
-        this.scene.add(this.pano.get());
-        return this;
+        return this.load(hooks => new Multires(levels, source, this.controls, hooks));
     }
-    withTween(tween) {
-        this.controls.setTween(tween);
+    withTween(enabled) {
+        this.controls.setTween(enabled);
         return this;
     }
     render() {
-        this.renderer.get().render(this.scene.get(), this.camera.get());
+        if (!this.destroyed)
+            this.renderer.get().render(this.scene.get(), this.camera.get());
     }
     start() {
+        if (this.destroyed)
+            throw new Error('Viewer has been destroyed');
         this.loop.start();
         return this;
     }
-    stop() {
-        this.loop.stop();
+    stop() { this.loop.stop(); }
+    destroy() {
+        if (this.destroyed)
+            return;
+        this.destroyed = true;
+        this.stop();
+        this.canvas.removeEventListener('viewChanged', this.updateLimits);
+        this.resizer.destroy();
+        this.controls.destroy();
+        this.pending?.dispose();
+        this.pano?.dispose();
+        this.pending = this.pano = undefined;
+        this.renderer.get().dispose();
+        this.canvas.remove();
     }
 }
-/*
-if(false){ //has preview
-  createPreview({
-    url: '/tiles/preview.jpg',
-    striporder: 'lfrbud',
-    size: 256
-  }).then(res => {
-    this.preview = res
-    this.scene.add(this.preview)
-    this.pano = new MultiResPano(levels, source, this.controls, this.camera)
-    const panoMesh = this.pano.createPano()
-    this.scene.add(panoMesh)
-    const pos = this.controls.getPosition()
-    this.controls.lookAt(pos.lat, pos.lng)
-    this.updatePosition()
-  })
-}else if(levels.length > 0 && typeof source == 'function'){
-  this.pano = new MultiResPano(levels, source, this.controls, this.camera)
-  this.scene.add(this.pano.createPano())
-
-  const pos = this.controls.getPosition()
-  this.controls.lookAt(pos.lat, pos.lng)
-  this.updatePosition()
-}else{
-  this.scene.add(createSphere('/files/examples/pano-8000.jpg'))
-
-  const pos = this.controls.getPosition()
-  this.controls.lookAt(pos.lat, pos.lng)
-}
-*/
 
 export { Avansel };
 //# sourceMappingURL=avansel.js.map
