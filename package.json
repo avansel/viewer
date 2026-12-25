@@ -1,7 +1,7 @@
 {
   "name": "avansel",
-  "version": "0.0.16",
-  "description": "Free OpenSource ThreeJS Javascript Virtual Tours viewer",
+  "version": "0.3.0",
+  "description": "Interactive spherical and multiresolution panorama viewer for the web",
   "keywords": [
     "threejs",
     "js",
@@ -14,7 +14,10 @@
   "type": "module",
   "module": "./build/avansel.js",
   "exports": {
-    ".": "./build/avansel.js"
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./build/avansel.js"
+    }
   },
   "homepage": "https://avansel.github.io",
   "repository": {
@@ -30,7 +33,10 @@
     "build": "rollup -c ./utils/build/rollup.config.js",
     "start": "node app.js",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "test:browser": "node tests/browser.mjs",
+    "prepack": "npm run typecheck && npm test && npm run build"
   },
   "author": {
     "name": "Roman Grinev",
@@ -43,20 +49,27 @@
     "url": "https://www.patreon.com/grinev"
   },
   "devDependencies": {
-    "@rollup/plugin-commonjs": "^22.0.2",
-    "@rollup/plugin-json": "^4.1.0",
-    "@rollup/plugin-node-resolve": "^14.1.0",
-    "@rollup/plugin-typescript": "^8.5.0",
-    "@types/stats.js": "^0.17.0",
+    "@rollup/plugin-json": "^6.1.0",
+    "@rollup/plugin-node-resolve": "^16.0.0",
+    "@rollup/plugin-typescript": "^12.1.0",
     "@types/three": "^0.143.1",
-    "express": "^4.18.1",
-    "rollup-plugin-gzip": "^3.0.1",
-    "ts-loader": "^9.3.1",
-    "tslib": "^2.4.0",
-    "typescript": "^4.8.2",
+    "express": "^4.21.2",
+    "playwright": "1.56.1",
+    "rollup": "^4.50.0",
+    "tslib": "^2.8.1",
+    "typescript": "~5.9.3",
     "vitest": "^5.0.0"
   },
   "dependencies": {
     "three": "^0.143.0"
-  }
+  },
+  "files": [
+    "build/avansel.js",
+    "build/avansel.js.map",
+    "THREE-LICENSE.txt",
+    "index.d.ts",
+    "examples/convert.mjs",
+    "CHANGELOG.md"
+  ],
+  "types": "./index.d.ts"
 }

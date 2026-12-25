@@ -9,7 +9,7 @@ app.get('/', function(request, response){
 app.use('/build', express.static('build'))
 app.use('/files', express.static('files'))
 
-app.listen(3000, () => {
+app.listen(3000, '127.0.0.1', () => {
   console.log("Listen on the port 3000...")
   console.log("http://127.0.0.1:3000")
 })

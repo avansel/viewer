@@ -1,0 +1,153 @@
+import { strict as assert } from 'node:assert'
+import { resolve } from 'node:path'
+import { chromium, webkit } from 'playwright'
+
+for (const engine of [chromium, webkit]) {
+  const browser = await engine.launch(engine === chromium ? { args:['--enable-unsafe-swiftshader'] } : {})
+  try {
+    const p = await browser.newPage({viewport:{width:1050,height:840},hasTouch:true})
+    const errors = []
+    p.on('pageerror', e=>errors.push(e.message))
+    await p.route('**/*', r=>{
+      const path = new URL(r.request().url()).pathname
+      if (path==='/test') return r.fulfill({contentType:'text/html',body:'<style>body{margin:0}</style><div id="p" style="width:480px;height:360px"></div>'})
+      if (['/index.html','/build/avansel.js','/build/main.js','/examples/fixture.js'].includes(path))
+        return r.fulfill({path:resolve('.'+path)})
+      return r.fulfill({status:404,body:'no image'})
+    })
+    await p.goto('https://viewer.test/index.html')
+    await p.waitForFunction(()=>document.querySelectorAll('canvas').length===4,null,{timeout:5000})
+    await p.waitForTimeout(450)
+    assert.deepEqual(errors, [])
+    await p.goto('https://viewer.test/test')
+    await p.evaluate(async()=>{
+      const {Avansel}=await import('/build/avansel.js')
+      window.fx=await import('/examples/fixture.js')
+      window.host=document.querySelector('#p')
+      window.v=new Avansel(host).withTween(false).start()
+      window.count={}
+      for (const key of ['cameraMove','panoClick','fovChanged','panoError','panoLoad','panoDetail','sceneChanged','hotspotClick','polygonClick']) {
+        count[key]=0
+        v.canvas.addEventListener(key,()=>count[key]++)
+      }
+      v.canvas.addEventListener('wheel',()=>{},{passive:true})
+      window.first=fx.chart('first',2048,1024)
+      v.sphere(first)
+    })
+    const until = fn => p.waitForFunction(fn,null,{timeout:5000})
+    await until(()=>v.pano && v.renderer.get().info.memory.textures===1)
+    await p.mouse.click(120,110)
+    await p.touchscreen.tap(120,110)
+    assert.equal(await p.evaluate(()=>count.panoClick),2)
+    await p.mouse.move(140,150)
+    await p.mouse.down()
+    await p.mouse.move(690,180,{steps:6})
+    await p.mouse.up()
+    const moves = await p.evaluate(()=>count.cameraMove)
+    await p.mouse.move(150,110)
+    assert(moves>0)
+    assert.equal(await p.evaluate(()=>count.cameraMove),moves)
+    assert.equal(await p.evaluate(()=>count.panoClick),2)
+    await p.mouse.wheel(0,-190)
+    await until(()=>count.fovChanged>0 && v.controls.fov<70)
+    if (engine === chromium) {
+      const session = await p.context().newCDPSession(p)
+      const touch = (type, xs) => session.send('Input.dispatchTouchEvent',{
+        type,touchPoints:xs.map((x,i)=>({x,y:140,id:i+1}))
+      })
+      const fov = await p.evaluate(()=>v.getView().fov)
+      await touch('touchStart',[140,240])
+      await touch('touchMove',[90,290])
+      await touch('touchEnd',[])
+      await until(()=>!v.controls.isInteracting)
+      assert(await p.evaluate(()=>v.getView().fov)<fov)
+      assert.equal(await p.evaluate(()=>count.panoClick),2)
+      await session.detach()
+    }
+    const before=await p.evaluate(()=>{v.withTween(true);return v.controls.position()})
+    await p.waitForTimeout(100)
+    assert.deepEqual(await p.evaluate(()=>v.controls.position()),before)
+    await p.evaluate(()=>host.style.width='330px')
+    await until(()=>v.canvas.clientWidth===330)
+    await p.evaluate(()=>{v.sphere('/missing.jpg')})
+    await until(()=>count.panoError===1)
+    assert.equal(await p.evaluate(()=>v.pano.get().material.map.image.src===first),true)
+    await p.evaluate(()=>{v.withTween(false).multires(fx.levels(16),fx.tiles)})
+    await until(()=>v.pano.get().isGroup)
+    await p.evaluate(()=>{v.setView({lng:90,lat:0,fov:.002})})
+    await until(()=>v.pano.get().getObjectByName('15-f-16384-16384')?.loaded)
+    const deep = await p.evaluate(()=>v.pano.get().children.flatMap(g=>g.children.map(m=>m.name)))
+    assert(deep.includes('15-f-16383-16383'))
+    assert(deep.every(key=>/^(0-|15-)/.test(key)) && deep.length <= 22)
+    await p.evaluate(()=>{v.setView({fov:70})})
+    for(let i=0;i<12;i++){
+      await p.mouse.move(300,150)
+      await p.mouse.down()
+      await p.mouse.move(35,150)
+      await p.mouse.up()
+    }
+    await p.waitForTimeout(250)
+    const memory=await p.evaluate(()=>({
+      textures:v.renderer.get().info.memory.textures,
+      meshes:v.pano.get().children.reduce((n,g)=>n+g.children.length,0),
+      objects:v.scene.get().children.length
+    }))
+    assert.equal(memory.objects,1)
+    assert(memory.textures>0 && memory.textures<=memory.meshes)
+    await p.evaluate(()=>{v.sphere(fx.chart('superseded',1024,512)).sphere(first)})
+    await until(()=>v.pano.get().isMesh && v.renderer.get().info.memory.textures===1)
+    assert.equal(await p.evaluate(()=>v.pano.get().material.map.image.src===first),true)
+    await p.evaluate(()=>{v.setView({lat:12,lng:357,fov:55})})
+    const center=await p.evaluate(()=>v.screenToView(165,180))
+    assert(Math.abs(center.lng-357)<1e-5 && Math.abs(center.lat-12)<1e-5)
+    assert(await p.evaluate(()=>v.viewToScreen(v.getView()).visible))
+    assert.equal(await p.evaluate(()=>count.panoLoad),3)
+    await p.evaluate(()=>{v.sphere(first,{align:'center'})})
+    await until(()=>count.panoLoad===4 && count.panoDetail>=3)
+    assert.equal(await p.evaluate(()=>v.pano.get().rotation.y),Math.PI/2)
+    await p.evaluate(()=>{v.retry()})
+    await until(()=>count.panoLoad===5)
+    await p.evaluate(()=>{v.setScenes([
+      {id:'one',type:'sphere',source:first,hotspots:[{id:'a',label:'Go',lat:0,lng:90,target:'two'}]},
+      {id:'two',type:'multires',levels:fx.levels(2),source:fx.tiles,view:{lng:180},hotspots:[{id:'b',label:'Back',lat:0,lng:180,target:'one'}]},
+      {id:'broken',type:'sphere',source:'/missing.jpg'}
+    ])})
+    await until(()=>v.getSceneId()==='one')
+    await p.getByRole('button',{name:'Go'}).click({timeout:4000})
+    await until(()=>v.getSceneId()==='two')
+    assert.equal(await p.evaluate(()=>v.getView().lng),180)
+    await p.getByRole('button',{name:'Back'}).tap({timeout:4000})
+    await until(()=>v.getSceneId()==='one')
+    await p.evaluate(()=>{v.goToScene('broken')})
+    await until(()=>count.panoError===2)
+    assert.equal(await p.evaluate(()=>v.getSceneId()),'one')
+    assert.equal(await p.evaluate(()=>count.hotspotClick),2)
+    assert.equal(await p.evaluate(()=>count.sceneChanged),3)
+    await p.evaluate(()=>{v.updateHotspot('a',{label:'New label',lng:270})})
+    assert(await p.locator('.avansel-hotspot').isHidden())
+    await p.evaluate(()=>{v.removeHotspot('a').addHotspot({id:'text',label:'<b>Title</b>',lat:0,lng:90})})
+    assert.equal(await p.locator('.avansel-hotspot').textContent(),'<b>Title</b>')
+    await p.evaluate(()=>{
+      v.removeHotspot('text').setView({lat:0,lng:0,fov:65})
+      v.addPolygon({id:'door',label:'Door',target:'two',vertices:[
+        {lat:10,lng:350},{lat:10,lng:10},{lat:-10,lng:10},{lat:-10,lng:350}
+      ]})
+      v.canvas.addEventListener('polygonClick',e=>e.preventDefault(),{once:true})
+    })
+    await p.mouse.click(165,180)
+    await p.mouse.click(12,14)
+    assert.equal(await p.evaluate(()=>count.polygonClick),1)
+    assert.equal(await p.evaluate(()=>v.getSceneId()),'one')
+    await p.evaluate(()=>{v.updatePolygon('door',{label:'Enter'}).setView({lng:180})})
+    assert(await p.locator('.avansel-polygon').isHidden())
+    await p.evaluate(()=>{v.setView({lng:0})})
+    await p.getByRole('button',{name:'Enter'}).focus({timeout:3000})
+    await p.keyboard.press('Enter')
+    await until(()=>v.getSceneId()==='two')
+    assert.equal(await p.locator('.avansel-polygon').count(),0)
+    assert.equal(await p.evaluate(()=>count.polygonClick),2)
+    assert.equal(await p.evaluate(()=>{v.destroy();v.destroy();return host.childElementCount}),0)
+    assert.deepEqual(errors,[])
+    console.log(engine.name(),'passed',memory)
+  } finally {await browser.close()}
+}

@@ -1,246 +1,113 @@
-import { Group, Mesh, Vector2, Raycaster, PerspectiveCamera, Vector3 } from 'three'
-import { createSide, updateSide, deleteSide } from './common/Side.js'
-import { tilesFor } from '../utils'
-import { createCube } from './common/cube'
+import { Frustum, Group, Matrix4 } from 'three'
+import { createSide, deleteSide, faceBounds } from './common/Side'
+import { Tile } from './common/Tile'
+import { sides, tilesFor } from '../utils'
 import { pano } from '../../config.json'
-import Controls from '../../systems/Controls.js'
+import type Controls from '../../systems/Controls'
+import type { Level, LoadHooks, TileResolver, TileSource } from '../../Types'
 
-class Multires {
+const whole = {x:{min:0,max:1}, y:{min:0,max:1}}
 
-  levels: Array<any>
-  source: Function | string
-  controls: Controls
-  camera: PerspectiveCamera
-  instance: Group
-  pos: Object
-  fov: number
-  visible: any
-  pixelsMin: number
-  pixelsMax: number
-  cube: Mesh
+export class Multires {
+  private instance = new Group()
+  private faces = new Map<string, Group>()
+  private resolve: TileResolver
+  private base: number
+  private ready = false
+  private detailed = false
+  private disposed = false
+  private levels: Level[]
 
-  constructor(levels: Array<any>, source: Function | string, controls: Controls) {
-    this.pixelsMin = 0.5
-    this.pixelsMax = 5
-    this.levels = levels
-    this.source = source
-    this.controls = controls
-    this.camera = controls.camera.get()
-    this.visible = {
-      pixels: [],
-      maxLevel: 0,
-      sides: {},
-      meshes: []
+  constructor(levels: Level[], source: TileSource, private controls: Controls, private hooks: LoadHooks) {
+    this.levels = levels.map(l => ({...l}))
+    if (!levels.length || levels.length > pano.maxLevels || levels.some((l,i) =>
+      !Number.isSafeInteger(l.size) || !Number.isSafeInteger(l.tileSize) ||
+      l.tileSize <= 0 || l.size <= 0 || (i > 0 && levels[i-1].size >= l.size))) {
+      throw new RangeError('Expected 1–16 increasing cube levels with positive integer sizes')
     }
-    this.cube = createCube()
-
-    this.controls.canvas.addEventListener( 'cameraMove', this.onCameraMove.bind(this) )
-    this.controls.canvas.addEventListener( 'fovChanged', this.onFovChanged.bind(this) )
-  }
-
-  get(): Group{
-    return this.instance
-  }
-
-  createPano(){
-    this.instance = new Group();
-    this.instance.renderOrder = 2
+    this.base = Math.max(0, levels.findIndex(l => l.fallback))
+    const fallback = levels[this.base]
+    if (Math.ceil(fallback.size / fallback.tileSize) > 8)
+      throw new RangeError('Provide a smaller fallback level (up to 8 × 8 tiles per face)')
+    this.resolve = typeof source === 'string' ? () => source : source()
     this.instance.name = 'multires-pano'
-    return this.instance
+    this.controls.canvas.addEventListener('viewChanged', this.update)
+    try { this.update() } catch (error) { this.dispose(); throw error }
   }
 
-  pixelsBySize(size: number, fov: number){
-    const height = this.controls.canvas.parentElement.clientHeight;
-    const number = height / (0.9 * fov * size / 100)
-    return {
-        number,
-        visible: number >= this.pixelsMin && number <= this.pixelsMax
-    }
+  get() { return this.instance }
+
+  minFov() {
+    const { size } = this.levels[this.levels.length - 1]
+    return Math.min(70, Math.max(1, this.controls.canvas.clientHeight) * 100 / (size * .9 * pano.pixelZoom))
   }
 
-  minFov(size: number, max: number){
-    const height = this.controls.canvas.parentElement.clientHeight;
-    return (height * 100) / (size * 0.9 * max)
-  }
-
-  pointSideXY(point: Vector3){
-    const size = ( pano.maxLevels + pano.tileBase + 2 )
-    const mul = 1000000
-    const hs = size / 2
-    const hsMul = (hs * mul)
-    const x = Math.round(point.x * mul)
-    const y = Math.round(point.y * mul)
-    const z = Math.round(point.z * mul)
-    if(z === hsMul) return { side: 'f', x: 1 - (point.x + hs) / size, y: 1 - (point.y + hs) / size }
-    if(z === -hsMul) return { side: 'b', x: (point.x + hs) / size, y: 1 - (point.y + hs) / size }
-    if(x === hsMul) return { side: 'l', x: (point.z + hs) / size, y: 1- (point.y + hs) / size }
-    if(x === -hsMul) return { side: 'r', x: (hs - point.z) / size, y: 1 - (point.y + hs) / size  }
-    if(y === hsMul) return { side: 'u', x: 1- (point.x + hs) / size, y: (point.z + hs) / size }
-    if(y === -hsMul) return { side: 'd', x: 1 - (point.x + hs) / size, y: 1 - (point.z + hs) / size }
-  }
-
-  sidesBounds(){
-    const sides = {}
-    for( var i = 0; i < this.visible.points.length; i ++ ){
-      let point = this.visible.points[i]
-      const sideXY = this.pointSideXY(point)
-      if(!sides[sideXY.side]) sides[sideXY.side] = { points: [], bounds: {x: {}, y: {}} }
-      sides[sideXY.side].points.push({ x: sideXY.x, y: sideXY.y })
-    }
-    for(var side in sides){
-      for(var i = 0; i < sides[side].points.length; i ++ ){
-        let point = sides[side].points[i]
-        if(!sides[side].bounds.x.min || sides[side].bounds.x.min > point.x) sides[side].bounds.x.min = point.x
-        if(!sides[side].bounds.x.max || sides[side].bounds.x.max < point.x) sides[side].bounds.x.max = point.x
-        if(!sides[side].bounds.y.min || sides[side].bounds.y.min > point.y) sides[side].bounds.y.min = point.y
-        if(!sides[side].bounds.y.max || sides[side].bounds.y.max < point.y) sides[side].bounds.y.max = point.y
-      }
-    }
-    return sides
-  }
-
-  screenPoints(max: number, size: number ){
-    let screenPoints = []
-    let points = []
-    const min = -max
-    const step = (max - min) / (size - 1)
-    for(var x = min; x <= max; x += step){
-      for(var y = min; y <= max; y += step){
-        screenPoints.push(new Vector2( x, y ))
-      }
-    }
-    const raycaster = new Raycaster()
-    for(var i in screenPoints){
-      raycaster.setFromCamera( screenPoints[i], this.camera );
-      points.push(raycaster.intersectObject( this.cube )[0].point)
-    }
-    return points
-  }
-
-  sidesVisibleTiles(){
-    this.visible.meshes = []
-    const sides = ['f', 'b', 'u', 'd', 'l', 'r']
-    for(var level in this.visible.pixels){
-      const levelInt = parseInt(level)
-      if(this.visible.pixels[level].visible){
-
-        for(var side in this.visible.sides){
-          if(!this.visible.sides[side].tiles){
-            this.visible.sides[side].tiles = {}
-          }
-          this.visible.sides[side].tiles[level] = tilesFor(
-            levelInt,
-            this.levels[level],
-            this.levels[level].fallback ? { x: { min: -1.1, max: 1.1 }, y: { min: -1.1, max: 1.1 } } : this.visible.sides[side].bounds
-          )
-          this.visible.meshes.push(level + '-' + side)
-          this.visible.meshes = [...this.visible.meshes, ...this.visible.sides[side].tiles[level].map(item => level + '-' + side + '-' + item.x + '-' + item.y)]
+  private update = () => {
+    if (this.disposed) return
+    const camera = this.controls.camera.get()
+    camera.updateMatrixWorld()
+    const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(
+      camera.projectionMatrix, camera.matrixWorldInverse
+    ))
+    const target = Math.max(1, this.controls.canvas.clientHeight) * 100 / (.9 * camera.fov)
+    // One complete fallback plus the closest detailed level. Skip intermediate
+    // downloads when the user jumps directly to a deep zoom.
+    let detail = this.levels.findIndex(l => l.size >= target)
+    if (detail < 0) detail = this.levels.length - 1
+    const active = new Set<string>()
+    for (const level of new Set([this.base, detail])) {
+      for (const side of sides) {
+        const key = level + '-' + side
+        const face = this.faces.get(key) ?? createSide(side, level)
+        const bounds = level === this.base ? whole : faceBounds(face, level, frustum)
+        if (!bounds) continue
+        active.add(key)
+        if (!this.faces.has(key)) {
+          this.faces.set(key, face)
+          this.instance.add(face)
+        } else if (level === this.base) continue
+        const existing = new Map((face.children as Tile[]).map(tile => [tile.name, tile]))
+        for (const data of tilesFor(level, this.levels[level], bounds)) {
+          const name = [key,data.x,data.y].join('-')
+          if (existing.delete(name)) continue
+          const url = this.resolve(side, level, data.x, data.y)
+          this.detailed = false
+          const tile = new Tile(name, level, data, url, () => {
+            if (tile.failed) this.hooks.error(url, level === this.base && !this.ready)
+            this.checkLoaded()
+          })
+          face.add(tile)
         }
-
-        if(this.levels[level].fallback){
-          for(var i in sides){
-            const side = sides[i]
-            if(!this.visible.sides[side]){
-              this.visible.sides[side] = { tiles: {} }
-              this.visible.sides[side].tiles[level] = tilesFor(
-                levelInt,
-                this.levels[level],
-                {x: { min: -1.1, max: 1.1 }, y: { min: -1.1, max: 1.1 } }
-              )
-              this.visible.meshes.push( level + '-' + side )
-              this.visible.meshes = [...this.visible.meshes, ...this.visible.sides[side].tiles[level].map(item => level + '-' + side + '-' + item.x + '-' + item.y)]
-            }
-          }
-        }
+        for (const tile of existing.values()) tile.dispose()
       }
     }
-  }
-
-
-
-  onCameraMove(e: Event){
-    this.updatePosition()
-  }
-
-  onFovChanged(e: Event){
-    this.updatePosition()
-  }
-
-  updatePosition(){
-    const pos = this.controls.position()
-    this.onPosFovChanged( pos )
-    this.addUpdateVisible()
-    if(this.camera.fov != pos.fov){
-      this.camera.fov = pos.fov
-      this.camera.updateProjectionMatrix()
-    }
-  }
-
-  onPosFovChanged(pos: any){
-    this.calcVisibleData(pos)
-  }
-
-  calcVisibleData(pos: any){
-    const levels = this.levels.length
-    let hasVisible = false
-    let maxLevel = 0
-    for(var i = 0; i < levels; i++){
-      const item  = this.pixelsBySize(this.levels[i].size, pos.fov)
-      if(this.levels[i].fallback) item.visible = true
-      if(item.visible && !hasVisible) hasVisible = true
-      if(item.visible && i > maxLevel) maxLevel = i
-      this.visible.pixels[i] = item
-    }
-    const lastLevel = this.visible.pixels.length - 1
-    if(
-      lastLevel
-      && !this.visible.pixels[lastLevel].visible
-      && this.visible.pixels[lastLevel].number > this.pixelsMax
-    ){
-      this.visible.pixels[lastLevel].visible = true
-    }
-    this.visible.maxLevel = maxLevel
-    if(!hasVisible){
-      if(this.visible.pixels[0].number < this.pixelsMin) this.visible.pixels[0].visible = true
-      if(this.visible.pixels[levels - 1].number > this.pixelsMax) this.visible.pixels[levels - 1].visible = true
-    }
-    this.visible.points = this.screenPoints(1.1, 5)
-    this.visible.sides = this.sidesBounds()
-    this.controls.fovMin = this.minFov(this.levels[lastLevel].size, pano.pixelZoom)
-    this.sidesVisibleTiles()
-  }
-
-  addUpdateVisible(){
-    for(var side in this.visible.sides){
-      for(var level in this.visible.sides[side].tiles){
-        const tiles = this.visible.sides[side].tiles[level]
-        const name = level + '-' + side
-        const group = this.instance.getObjectByName(name) as Group
-        if(group){
-          updateSide(group, side, parseInt(level), tiles, this.source, this.visible.meshes)
-        }else{
-          this.instance.add(createSide(side, parseInt(level), tiles, this.source))
-        }
+    for (const [key, face] of this.faces) {
+      if (!active.has(key)) {
+        deleteSide(face)
+        this.faces.delete(key)
       }
     }
-    const groups = this.instance.children.map(item => item.name)
-    for(var i = groups.length - 1; i >= 0; i --){
-      const name = groups[i]
-      const [ level ] = name.split('-')
-      if(
-        !this.visible.meshes.includes(name)
-        && !this.levels[level].fallback
-      ){
-        const group = this.instance.getObjectByName(name)
-        if(group){
-          deleteSide(group)
-          this.instance.remove(group)
-        }
-      }
-    }
-    return this.instance
+    this.checkLoaded()
   }
 
+  private checkLoaded() {
+    if (this.disposed) return
+    const complete = (g: Group) => (g.children as Tile[]).every(t => t.loaded)
+    if (!this.ready && sides.every(s => complete(this.faces.get(this.base + '-' + s)))) {
+      this.ready = true
+      this.hooks.ready()
+    }
+    if (this.ready && !this.detailed && !this.disposed && [...this.faces.values()].every(complete)) {
+      this.detailed = true
+      this.hooks.detail()
+    }
+  }
+
+  dispose() {
+    this.disposed = true
+    this.controls.canvas.removeEventListener('viewChanged', this.update)
+    for (const face of this.faces.values()) deleteSide(face)
+    this.faces.clear()
+    this.instance.removeFromParent()
+  }
 }
-
-export { Multires }

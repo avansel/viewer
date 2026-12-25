@@ -1,26 +1,27 @@
-import Camera from "../Components/Camera";
-import Renderer from "./renderer";
+import Camera from '../components/Camera'
+import Renderer from './Renderer'
 
 export default class Resizer {
-
-  container: Element
-  camera: Camera
-  renderer: Renderer
-
-  constructor(container: Element, camera: Camera, renderer: Renderer) {
-
-    this.container = container
-    this.camera = camera
-    this.renderer = renderer
-
+  private observer?: ResizeObserver
+  constructor(private container: Element, private camera: Camera, private renderer: Renderer) {
     this.setSize()
-
-    window.addEventListener('resize', () => this.setSize())
+    window.addEventListener('resize', this.setSize)
+    if (typeof ResizeObserver !== 'undefined') {
+      this.observer = new ResizeObserver(this.setSize)
+      this.observer.observe(container)
+    }
   }
 
-  setSize(){
-    const aspect = this.container.clientWidth / this.container.clientHeight
-    this.camera.setAspect(aspect)
+  setSize = () => {
+    const { clientWidth: width, clientHeight: height } = this.container
+    if (!height || !width) return
+    this.camera.setAspect(width / height)
     this.renderer.setSize()
+    this.renderer.get().domElement.dispatchEvent(new Event('viewChanged'))
+  }
+
+  destroy() {
+    this.observer?.disconnect()
+    window.removeEventListener('resize', this.setSize)
   }
 }

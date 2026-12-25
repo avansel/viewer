@@ -2,44 +2,16 @@
 
 Avansel Viewer is an open source JavaScript panorama viewer built on top of Three.js.
 
-It currently provides a small viewer core for:
+View a single equirectangular JPEG or a tiled cube. Connect scenes with accessible hotspots and polygon regions. Avansel handles mouse, wheel, touch, pinch, camera animation and container resizing.
 
-- equirectangular sphere panoramas
-- multiresolution tiled panoramas
-- mouse and touch navigation
-- zoom and smooth camera movement
-
-## What this project does
-
-The library renders a panorama inside a DOM container and manages:
-
-- WebGL renderer creation
-- perspective camera setup
-- render loop
-- resize handling
-- mouse and touch controls
-- tile visibility updates for multires panoramas
-
-This repository also contains a local demo page and a small Express server for development.
-
-## Current project status
-
-The supported public API is intentionally small and focused on viewing panoramas.
-
-Documented and implemented today:
-
-- `sphere(source)`
-- `multires(levels, source)`
-- `withTween(enabled)`
-- `start()`
-- `stop()`
-
-There are also internal helpers for hotspots and preview generation in the source tree, but they are not exposed as a stable public API in the current package.
+- [16-level calibration cube](https://avansel.github.io/examples/multires-2/)
+- [Tour with hotspots and polygons](https://avansel.github.io/examples/tour/)
+- [Release notes](CHANGELOG.md)
 
 ## Installation
 
 ```bash
-npm i avansel
+npm install https://github.com/avansel/viewer/releases/download/v0.3.0/avansel-0.3.0.tgz
 ```
 
 ## Quick start
@@ -101,7 +73,81 @@ Returns the current viewer instance.
 
 ### `stop()`
 
-Stops the render loop.
+Pauses rendering. Use `start()` to resume.
+
+### `destroy()`
+
+Disposes pending images, scene resources, input listeners, resize observers and the renderer, and removes the canvas. Call this when unmounting. Repeated calls are safe.
+
+Repeated calls to `sphere` or `multires` stage a replacement. The current panorama stays visible until the next sphere or the full fallback level is loaded. A newer request cancels the previous pending request. Listen for `panoError` on the canvas for failed URLs. Its detail contains `url` and `fatal`. Failure of a detail tile keeps the base layer visible.
+
+### View and orientation
+
+```js
+viewer.setView({ lat: 10, lng: 135, fov: 65 }) // instant
+viewer.setView({ lng: 350 }, true) // shortest animated turn while running
+const { lat, lng, fov } = viewer.getView()
+viewer.canvas.addEventListener('panoClick', ({detail}) => {
+  const direction = viewer.screenToView(detail.clientX, detail.clientY)
+  console.log(direction, viewer.viewToScreen(direction))
+})
+```
+
+All angles are degrees. Latitude increases upward. Longitude 90 faces the front cube face and 180 faces right. FOV is vertical. Screen coordinates use client pixels in the viewport. The ray includes normalized x, y and z. The reverse mapping returns x, y and visible.
+
+The default sphere orientation remains compatible with older projects. For a cube whose front face is the center of the JPEG, use `viewer.sphere(url, {align:'center'})`. Add `yawOffset` in degrees for other conversion conventions.
+
+### Tours and hotspots
+
+```js
+viewer.setScenes([
+  { id:'entry', type:'sphere', source:'/entry.jpg',
+    hotspots:[{ id:'forward', label:'Reception', lat:0, lng:90, target:'desk' }] },
+  { id:'desk', type:'sphere', source:'/desk.jpg', view:{lng:180},
+    hotspots:[{ id:'back', label:'Entrance', lat:0, lng:180, target:'entry' }] }
+], 'entry')
+```
+
+Call `goToScene(id)` to navigate or `getSceneId()` to read the displayed scene.
+A tiled scene uses `type:'multires'`, `levels` and a tile source. A sphere accepts `options`.
+Use `addHotspot(marker)`, `updateHotspot(id, changes)` or `removeHotspot(id)` on the active scene. Modify your scene definitions to persist edits across visits.
+Style the buttons via `.avansel-hotspot`. Listen to `hotspotClick` on the canvas and call `preventDefault()` to intercept navigation. `sceneChanged` reports the previous and new scene IDs after a successful switch. Failed navigation leaves the previous scene interactive.
+
+### Polygon regions
+
+```js
+viewer.addPolygon({
+  id: 'gallery', label: 'Visit the gallery', target: 'desk',
+  vertices: [
+    {lat:10, lng:70}, {lat:10, lng:85},
+    {lat:-8, lng:85}, {lat:-8, lng:70}
+  ]
+})
+```
+
+Pass an array of `polygons` in each scene or use `addPolygon`, `updatePolygon(id, changes)` and `removePolygon(id)`.
+List the corners of a simple region in order, within a hemisphere. Edges follow short great-circle arcs, including across longitude zero.
+Style `.avansel-polygon` with CSS fill and stroke. The canvas emits a cancelable `polygonClick` with `detail.id`, `detail.sceneId` and optional `detail.target`. Use a label for keyboard users. Dragging still rotates the panorama.
+
+## Convert a panorama locally
+
+With Node.js, FFmpeg with the v360 filter and ImageMagick 7 installed, run this command in the repository. Use a 2:1 equirectangular JPEG and a new output directory. The npm package includes the script at `node_modules/avansel/examples/convert.mjs`.
+
+```sh
+node examples/convert.mjs input.jpg tiles
+```
+
+Serve the resulting 30 JPEGs under `/tiles/`. The six faces are front, right, back, left, up and down. Each detailed face contains four tiles in row-major order. No network upload is needed.
+
+```js
+viewer.multires([
+  {tileSize:512, size:512, fallback:true},
+  {tileSize:512, size:1024}
+], () => (side, level, x, y) => {
+  const face = 'frblud'.indexOf(side)
+  return level === 0 ? `/tiles/base-${face}.jpg` : `/tiles/level-${face}-${x + 2*y}.jpg`
+}).start()
+```
 
 ## Multiresolution format
 
@@ -141,6 +187,14 @@ Avansel recalculates the visible faces and tiles when camera position or FOV cha
 
 The viewer dispatches custom events from the internal canvas element.
 
+### Panorama events
+
+- `panoLoad` fires after the first frame of a new sphere or complete fallback cube.
+- `panoDetail` reports that the current set of visible detail tiles is ready. It can fire again after movement.
+- `panoError` includes the failed URL and a fatal flag. Use `viewer.retry()` to request the most recent panorama again.
+
+Each event carries `detail.requestId`. Subscribe before loading. An interrupted request is discarded.
+
 ### `cameraMove`
 
 Triggered when camera latitude or longitude changes.
@@ -163,7 +217,7 @@ Triggered when field of view changes.
 
 ### `panoClick`
 
-Triggered when the user clicks without dragging.
+Triggered on mouse release or tap without dragging.
 
 `detail` payload:
 
@@ -220,7 +274,7 @@ npm test
 - `npm run build`: builds the library and demo bundle with Rollup
 - `npm run dev`: runs Rollup in watch mode
 - `npm start`: starts the local Express demo server on port `3000`
-- `npm test`: runs unit tests with Vitest on port `3000`
+- `npm test`: runs the Vitest suite
 
 ### Local demo
 
@@ -233,70 +287,12 @@ The demo page shows:
 - 2 sphere panorama examples
 - 2 multires panorama examples
 
-## Testing existing functionality
+## Tests
 
-This repository does not currently include automated tests, so the existing functionality should be verified manually after changes.
-
-### Minimum regression checklist
-
-#### Build and startup
-
-- run `npm install`
-- run `npm run build`
-- run `npm start`
-- open the local demo page
-- confirm the page loads without console errors
-
-#### Sphere panorama
-
-- verify the first sphere panorama renders
-- drag with the mouse and confirm rotation works
-- use the mouse wheel and confirm zoom works
-- verify the second sphere panorama renders
-- confirm `withTween(false)` removes smooth interpolation behavior
-
-#### Multires panorama
-
-- verify each multires example renders
-- move the camera and confirm tiles load as the view changes
-- zoom in and confirm higher detail tiles appear
-- zoom out and confirm fallback or lower detail tiles remain visible
-- confirm no broken tile requests are produced for visible areas
-
-#### Resize behavior
-
-- resize the browser window
-- confirm the renderer resizes correctly
-- confirm the panorama remains interactive after resize
-
-#### Touch behavior
-
-- verify single-touch drag rotates the panorama
-- verify two-finger pinch changes FOV
-- verify touch interaction does not freeze after touch end
-
-#### Event behavior
-
-- attach listeners for `cameraMove`, `fovChanged`, and `panoClick`
-- confirm `cameraMove` fires during drag
-- confirm `fovChanged` fires during wheel zoom and pinch zoom
-- confirm `panoClick` fires only for click/tap without drag
-
-### Recommended next testing work
-
-If the project continues to grow, the next useful additions would be:
-
-- automated smoke tests for build output
-- browser-based interaction tests for sphere navigation
-- browser-based interaction tests for multires tile loading
-- event contract tests for `cameraMove`, `fovChanged`, and `panoClick`
-
-## Current limitations
-
-- no automated tests are included yet
-- the public API is intentionally small
-- hotspots, polygons, plugins, and preview helpers are not documented as stable public features in this package version
-- the package is focused on viewer runtime behavior, not authoring or tour editing
+Use Node.js 24 and run `npm ci`, `npm run typecheck`, `npm test` and `npm run build`.
+Install test browsers with `npx playwright install chromium webkit`, then run `npm run test:browser`.
+The demo generates its calibration images locally. No separate asset directory or tile service is required.
+The [hosted 16-level example](https://avansel.github.io/examples/multires-2/) uses [an on-demand JPEG generator](https://tiles.grinev.studio/).
 
 ## Examples
 
@@ -308,7 +304,6 @@ We would like to extend our thanks to the following sponsors for funding Avansel
 
 ## Premium Partners
 
-- [Virturos](https://virturos.com)
 - [Avansel](https://avansel.com)
 - [TrueVirtualTours](https://truevirtualtours.com)
 - [Grinev Studio](https://grinev.studio)
