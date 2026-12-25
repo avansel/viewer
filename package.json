@@ -1,6 +1,6 @@
 {
   "name": "avansel",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Interactive spherical and multiresolution panorama viewer for the web",
   "keywords": [
     "threejs",
@@ -41,13 +41,9 @@
   "author": {
     "name": "Roman Grinev",
     "email": "roman@grinev.software",
-    "url": "https://grinev.software"
+    "url": "https://grinev.studio/"
   },
   "license": "MIT",
-  "funding": {
-    "type": "patreon",
-    "url": "https://www.patreon.com/grinev"
-  },
   "devDependencies": {
     "@rollup/plugin-json": "^6.1.0",
     "@rollup/plugin-node-resolve": "^16.0.0",

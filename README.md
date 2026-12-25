@@ -1,325 +1,157 @@
 # Avansel Viewer
 
-Avansel Viewer is an open source JavaScript panorama viewer built on top of Three.js.
+A JavaScript viewer for 360° photographs and virtual tours. Start with an equirectangular JPEG, add clickable points and regions, or load large panoramas as tiled cube faces. Built with Three.js and distributed as an ES module with TypeScript declarations.
 
-View a single equirectangular JPEG or a tiled cube. Connect scenes with accessible hotspots and polygon regions. Avansel handles mouse, wheel, touch, pinch, camera animation and container resizing.
+[Live viewer](https://avansel.github.io/) · [Documentation](https://avansel.github.io/documentation/) · [Examples](https://avansel.github.io/examples/) · [Releases](https://github.com/avansel/viewer/releases)
 
-- [16-level calibration cube](https://avansel.github.io/examples/multires-2/)
-- [Tour with hotspots and polygons](https://avansel.github.io/examples/tour/)
-- [Release notes](CHANGELOG.md)
+## Interactive examples
 
-## Installation
-
-```bash
-npm install https://github.com/avansel/viewer/releases/download/v0.3.0/avansel-0.3.0.tgz
-```
+| Demo | Try it |
+| --- | --- |
+| [Virtual tour](https://avansel.github.io/examples/tour/) | Travel between scenes with a button or a highlighted region. |
+| [Hotspots](https://avansel.github.io/examples/hotspots/) | Select a point to learn about a feature in the park. |
+| [Polygons](https://avansel.github.io/examples/polygons/) | Select a region and drag the view to see how it follows the landscape. |
+| [Single panorama](https://avansel.github.io/examples/sphere/) | Look around a 2:1 equirectangular photograph. |
+| [Multiresolution image](https://avansel.github.io/examples/multires-1/) | Zoom into a photograph with five resolution levels. |
+| [Calibration cube](https://avansel.github.io/examples/multires-2/) | Jump to level 16 and inspect the tile coordinates. |
 
 ## Quick start
 
-### HTML
+Install the [0.3.1 release](https://github.com/avansel/viewer/releases/tag/v0.3.1) from GitHub.
+
+```sh
+npm install https://github.com/avansel/viewer/releases/download/v0.3.1/avansel-0.3.1.tgz
+```
+
+Give the container a height. The viewer resizes with its container.
 
 ```html
-<div id="pano" style="width: 100%; height: 400px;"></div>
+<div id="pano" style="height: 480px"></div>
 ```
-
-### JavaScript
-
-```javascript
-import { Avansel } from "avansel"
-
-new Avansel(document.querySelector("#pano"))
-  .sphere("/assets/pano.jpg")
-  .start()
-```
-
-## Public API
-
-### `new Avansel(container)`
-
-Creates a viewer instance inside the provided DOM element.
-
-- `container`: target HTML element that will receive the renderer canvas
-
-### `sphere(source)`
-
-Loads a single equirectangular panorama texture on an inverted sphere.
-
-- `source`: URL to the panorama image
-
-Returns the current viewer instance.
-
-### `multires(levels, source)`
-
-Loads a multiresolution tiled panorama rendered as cube faces.
-
-- `levels`: array of level definitions
-- `source`: tile URL source, typically a function that receives tile coordinates
-
-Returns the current viewer instance.
-
-### `withTween(enabled)`
-
-Enables or disables smooth interpolation for camera movement and zoom.
-
-- `enabled`: boolean
-
-Returns the current viewer instance.
-
-### `start()`
-
-Starts the render loop.
-
-Returns the current viewer instance.
-
-### `stop()`
-
-Pauses rendering. Use `start()` to resume.
-
-### `destroy()`
-
-Disposes pending images, scene resources, input listeners, resize observers and the renderer, and removes the canvas. Call this when unmounting. Repeated calls are safe.
-
-Repeated calls to `sphere` or `multires` stage a replacement. The current panorama stays visible until the next sphere or the full fallback level is loaded. A newer request cancels the previous pending request. Listen for `panoError` on the canvas for failed URLs. Its detail contains `url` and `fatal`. Failure of a detail tile keeps the base layer visible.
-
-### View and orientation
 
 ```js
-viewer.setView({ lat: 10, lng: 135, fov: 65 }) // instant
-viewer.setView({ lng: 350 }, true) // shortest animated turn while running
-const { lat, lng, fov } = viewer.getView()
-viewer.canvas.addEventListener('panoClick', ({detail}) => {
-  const direction = viewer.screenToView(detail.clientX, detail.clientY)
-  console.log(direction, viewer.viewToScreen(direction))
+import { Avansel } from 'avansel'
+
+const viewer = new Avansel(document.querySelector('#pano'))
+viewer.sphere('/images/overlook.jpg').start()
+```
+
+For a page without a bundler, use the [standalone browser example](https://avansel.github.io/documentation/#start-here). Use a browser with WebGL. When hosting images on a different origin, enable CORS for your site.
+
+## Camera and input
+
+Drag to rotate. Use the mouse wheel or pinch to zoom. Call `withTween(false)` to disable interpolation.
+
+```js
+viewer.setView({ lat: 10, lng: 135, fov: 65 })
+const saved = viewer.getView()
+viewer.setView({ lng: 350 }, true) // animate while running
+
+viewer.canvas.addEventListener('panoClick', ({ detail }) => {
+  const ray = viewer.screenToView(detail.clientX, detail.clientY)
+  console.log(ray.lat, ray.lng, ray.x, ray.y, ray.z)
+  console.log(viewer.viewToScreen(ray)) // x, y and visible
 })
 ```
 
-All angles are degrees. Latitude increases upward. Longitude 90 faces the front cube face and 180 faces right. FOV is vertical. Screen coordinates use client pixels in the viewport. The ray includes normalized x, y and z. The reverse mapping returns x, y and visible.
+Angles are in degrees. Positive latitude looks up. Longitude 90 faces the front cube face and 180 faces right. The field of view is vertical. Screen positions use viewport pixels. Use `sphere(url, { align: 'center' })` to match the JPEG center to the front face of the converter below. The default orientation preserves older tours. Use `yawOffset` for a different conversion convention.
 
-The default sphere orientation remains compatible with older projects. For a cube whose front face is the center of the JPEG, use `viewer.sphere(url, {align:'center'})`. Add `yawOffset` in degrees for other conversion conventions.
-
-### Tours and hotspots
+## Tours, hotspots and polygons
 
 ```js
 viewer.setScenes([
-  { id:'entry', type:'sphere', source:'/entry.jpg',
-    hotspots:[{ id:'forward', label:'Reception', lat:0, lng:90, target:'desk' }] },
-  { id:'desk', type:'sphere', source:'/desk.jpg', view:{lng:180},
-    hotspots:[{ id:'back', label:'Entrance', lat:0, lng:180, target:'entry' }] }
-], 'entry')
+  {
+    id: 'canyon', type: 'sphere', source: '/images/overlook.jpg',
+    hotspots: [
+      { id: 'go', label: 'Visit the park', lat: 9, lng: 90, target: 'park' }
+    ],
+    polygons: [{
+      id: 'river', label: 'Go to the park', target: 'park',
+      vertices: [
+        { lat: -11, lng: 65 }, { lat: -5, lng: 87 }, { lat: -3.5, lng: 101 },
+        { lat: -6, lng: 98 }, { lat: -8, lng: 103 }, { lat: -11, lng: 96 }
+      ]
+    }]
+  },
+  {
+    id: 'park', type: 'sphere', source: '/images/park.jpg',
+    view: { lat: 0, lng: 90, fov: 70 },
+    hotspots: [
+      { id: 'back', label: 'Back to the canyon', lat: 0, lng: 90, target: 'canyon' }
+    ]
+  }
+], 'canyon')
 ```
 
-Call `goToScene(id)` to navigate or `getSceneId()` to read the displayed scene.
-A tiled scene uses `type:'multires'`, `levels` and a tile source. A sphere accepts `options`.
-Use `addHotspot(marker)`, `updateHotspot(id, changes)` or `removeHotspot(id)` on the active scene. Modify your scene definitions to persist edits across visits.
-Style the buttons via `.avansel-hotspot`. Listen to `hotspotClick` on the canvas and call `preventDefault()` to intercept navigation. `sceneChanged` reports the previous and new scene IDs after a successful switch. Failed navigation leaves the previous scene interactive.
+Call `goToScene(id)` to switch scenes and `getSceneId()` to read the displayed one. A sphere accepts `options`. A tiled scene uses `type: 'multires'`, `levels` and a tile source.
 
-### Polygon regions
+| Active scene | Add | Edit | Remove |
+| --- | --- | --- | --- |
+| Point | `addHotspot(marker)` | `updateHotspot(id, changes)` | `removeHotspot(id)` |
+| Region | `addPolygon(area)` | `updatePolygon(id, changes)` | `removePolygon(id)` |
 
-```js
-viewer.addPolygon({
-  id: 'gallery', label: 'Visit the gallery', target: 'desk',
-  vertices: [
-    {lat:10, lng:70}, {lat:10, lng:85},
-    {lat:-8, lng:85}, {lat:-8, lng:70}
-  ]
-})
-```
+A point takes an ID, label, latitude and longitude. A polygon takes an ID, label and at least three ordered vertices bounding a simple region within one hemisphere. Edges follow short arcs across longitude zero. A target scene ID is optional. For persistent edits, also update your scene definitions.
 
-Pass an array of `polygons` in each scene or use `addPolygon`, `updatePolygon(id, changes)` and `removePolygon(id)`.
-List the corners of a simple region in order, within a hemisphere. Edges follow short great-circle arcs, including across longitude zero.
-Style `.avansel-polygon` with CSS fill and stroke. The canvas emits a cancelable `polygonClick` with `detail.id`, `detail.sceneId` and optional `detail.target`. Use a label for keyboard users. Dragging still rotates the panorama.
+Style buttons with `.avansel-hotspot` and regions with `.avansel-polygon`. Enter and Space activate focused controls. Call `event.preventDefault()` in a `hotspotClick` or `polygonClick` handler to intercept navigation.
 
 ## Convert a panorama locally
 
-With Node.js, FFmpeg with the v360 filter and ImageMagick 7 installed, run this command in the repository. Use a 2:1 equirectangular JPEG and a new output directory. The npm package includes the script at `node_modules/avansel/examples/convert.mjs`.
+Use a 2:1 equirectangular JPEG, Node.js, FFmpeg with the v360 filter and ImageMagick 7. Choose a new output directory.
 
 ```sh
-node examples/convert.mjs input.jpg tiles
+node node_modules/avansel/examples/convert.mjs input.jpg tiles
 ```
 
-Serve the resulting 30 JPEGs under `/tiles/`. The six faces are front, right, back, left, up and down. Each detailed face contains four tiles in row-major order. No network upload is needed.
+The [script](examples/convert.mjs) generates 30 JPEGs. Serve them at `/tiles/`. Faces are front, right, back, left, up and down. Each has a base tile and four detail tiles in row-major order.
 
 ```js
 viewer.multires([
-  {tileSize:512, size:512, fallback:true},
-  {tileSize:512, size:1024}
+  { tileSize: 512, size: 512, fallback: true },
+  { tileSize: 512, size: 1024 }
 ], () => (side, level, x, y) => {
   const face = 'frblud'.indexOf(side)
-  return level === 0 ? `/tiles/base-${face}.jpg` : `/tiles/level-${face}-${x + 2*y}.jpg`
+  return level === 0
+    ? `/tiles/base-${face}.jpg`
+    : `/tiles/level-${face}-${x + 2*y}.jpg`
 }).start()
 ```
 
-## Multiresolution format
+Levels, columns and rows start at zero. Supply up to 16 increasing face sizes. Keep the fallback level small, up to 8 × 8 tiles per face. See [tile formats](https://avansel.github.io/documentation/#multires) and the [calibration generator](https://tiles.grinev.studio/).
 
-The multires mode expects an array of level definitions:
+## Events and cleanup
 
-```javascript
-[
-  { tileSize: 476, size: 476, fallback: true },
-  { tileSize: 512, size: 952 }
-]
-```
+Subscribe on `viewer.canvas` before loading. A pending replacement keeps the current scene visible. A newer request cancels the previous pending request.
 
-### Level fields
+| Event | Detail |
+| --- | --- |
+| `panoLoad` | First frame of a sphere or complete fallback cube. |
+| `panoDetail` | Visible detail tiles are ready. May repeat after movement. |
+| `panoError` | Failed URL and `fatal` flag. A failed detail tile leaves the fallback visible. |
+| `cameraMove`, `fovChanged` | Latitude and longitude, or vertical field of view. |
+| `panoClick` | Pointer event for a click or tap without dragging. |
+| `hotspotClick`, `polygonClick` | Object ID, optional target and scene ID. |
+| `sceneChanged` | Previous and current scene IDs after navigation. |
 
-- `tileSize`: tile size in pixels for that level
-- `size`: total panorama face size represented by the level
-- `fallback`: optional flag that marks a level as the always-available base layer
-
-### Tile source function
-
-The tile source is usually defined as a function returning a resolver:
-
-```javascript
-( ) => (side, level, x, y) => `/tiles/${level}/${side}${y}_${x}.jpg`
-```
-
-The resolver receives:
-
-- `side`: cube face name: `f`, `b`, `l`, `r`, `u`, `d`
-- `level`: zero-based level index
-- `x`: tile x coordinate
-- `y`: tile y coordinate
-
-Avansel recalculates the visible faces and tiles when camera position or FOV changes.
-
-## Events
-
-The viewer dispatches custom events from the internal canvas element.
-
-### Panorama events
-
-- `panoLoad` fires after the first frame of a new sphere or complete fallback cube.
-- `panoDetail` reports that the current set of visible detail tiles is ready. It can fire again after movement.
-- `panoError` includes the failed URL and a fatal flag. Use `viewer.retry()` to request the most recent panorama again.
-
-Each event carries `detail.requestId`. Subscribe before loading. An interrupted request is discarded.
-
-### `cameraMove`
-
-Triggered when camera latitude or longitude changes.
-
-`detail` payload:
-
-```javascript
-{ lat, lng }
-```
-
-### `fovChanged`
-
-Triggered when field of view changes.
-
-`detail` payload:
-
-```javascript
-{ fov }
-```
-
-### `panoClick`
-
-Triggered on mouse release or tap without dragging.
-
-`detail` payload:
-
-```javascript
-PointerEvent
-```
-
-### Event usage
-
-```javascript
-const viewer = new Avansel(document.querySelector("#pano"))
-  .sphere("/assets/pano.jpg")
-  .start()
-
-const canvas = document.querySelector("#pano canvas")
-
-canvas.addEventListener("cameraMove", (event) => {
-  console.log(event.detail.lat, event.detail.lng)
-})
-
-canvas.addEventListener("fovChanged", (event) => {
-  console.log(event.detail.fov)
-})
-
-canvas.addEventListener("panoClick", (event) => {
-  console.log(event.detail)
-})
-```
-
-## User interaction
-
-Supported interaction in the current implementation:
-
-- mouse drag to rotate
-- touch drag to rotate
-- mouse wheel to zoom
-- pinch to zoom
-- optional tweened movement and zoom
+Load, detail and error events include `detail.requestId` and `detail.sceneId`. Use `retry()` to repeat the latest request. Call `stop()` to pause rendering and `start()` to resume. Call `destroy()` when unmounting to release listeners, images, textures and the renderer.
 
 ## Development
 
-### Scripts
+With Node.js 24 installed, run the following from the repository root.
 
-```bash
-npm install
-npm run build
-npm run dev
-npm start
+```sh
+npm ci
+npm run typecheck
 npm test
+npm run build
+npx playwright install chromium webkit
+npm run test:browser
+npm start
 ```
 
-### What the scripts do
+Open [the local demo](http://127.0.0.1:3000). The four panels use locally generated fixtures. Use `npm run dev` to rebuild on changes.
 
-- `npm run build`: builds the library and demo bundle with Rollup
-- `npm run dev`: runs Rollup in watch mode
-- `npm start`: starts the local Express demo server on port `3000`
-- `npm test`: runs the Vitest suite
+## Project
 
-### Local demo
+[Changelog](CHANGELOG.md) · [Issues](https://github.com/avansel/viewer/issues) · [Discussions](https://github.com/avansel/viewer/discussions) · [MIT license](LICENSE)
 
-After `npm start`, open:
-
-- `http://127.0.0.1:3000`
-
-The demo page shows:
-
-- 2 sphere panorama examples
-- 2 multires panorama examples
-
-## Tests
-
-Use Node.js 24 and run `npm ci`, `npm run typecheck`, `npm test` and `npm run build`.
-Install test browsers with `npx playwright install chromium webkit`, then run `npm run test:browser`.
-The demo generates its calibration images locally. No separate asset directory or tile service is required.
-The [hosted 16-level example](https://avansel.github.io/examples/multires-2/) uses [an on-demand JPEG generator](https://tiles.grinev.studio/).
-
-## Examples
-
-- [Demo / Examples](https://avansel.github.io/examples/)
-
-## Avansel Sponsors
-
-We would like to extend our thanks to the following sponsors for funding Avansel development. If you are interested in becoming a sponsor, please visit the Avansel [Patreon page](https://www.patreon.com/grinev).
-
-## Premium Partners
-
-- [Avansel](https://avansel.com)
-- [TrueVirtualTours](https://truevirtualtours.com)
-- [Grinev Studio](https://grinev.studio)
-
-## Contributing
-
-Thank you for considering contributing to the Avansel Viewer.
-
-- Star the repository
-- [Participate in discussions](https://github.com/avansel/viewer/discussions)
-- [Report bugs](https://github.com/avansel/viewer/issues)
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Avansel Viewer, please send an e-mail to Roman Grinev via roman@grinev.studio. All security vulnerabilities will be promptly addressed.
-
-## License
-
-Avansel Viewer is open source software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Partners include [Avansel](https://www.avansel.com/) and [Grinev Studio](https://grinev.studio/). For private security reports, email [Roman Grinev](mailto:roman@grinev.studio).
