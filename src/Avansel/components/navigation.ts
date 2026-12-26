@@ -12,17 +12,33 @@ export function mapHeading(lng: number, sourceNorth: number, targetNorth: number
   return normLng(normLng(lng) - normLng(sourceNorth) + normLng(targetNorth))
 }
 
+// Integrate a raised-cosine velocity ramp at either end. The central 60%
+// has constant speed, so the dissolve happens without accelerating either view.
+export function walkProgress(t: number) {
+  const ramp = .2
+  const rise = (u: number) => (u - ramp / Math.PI * Math.sin(Math.PI * u / ramp)) / (2 * (1-ramp))
+  if (t < ramp) return rise(t)
+  if (t > 1-ramp) return 1-rise(1-t)
+  return (t - ramp/2) / (1-ramp)
+}
+
 export function transitionOptions(input: TourOptions['transition'] = 'none'): TransitionOptions {
-  const { type, duration = .6, zoom = 1.25, easing = 'easeInOutCubic', center } =
-    typeof input === 'string' ? {type: input} : input
+  const settings = typeof input === 'string' ? {type: input} : input
+  const { type, duration = type === 'walk-in' ? 1.2 : .6, speed = 1, incomingZoom,
+    easing = type === 'walk-in' ? walkProgress : 'easeInOutCubic', center } = settings
+  if (!Number.isFinite(speed) || speed < 0) throw new RangeError('Expected nonnegative walk-in speed')
+  const automatic = type === 'walk-in' ? Math.min(2, Math.pow(1.15, speed * duration / 1.2)) : 1.25
+  const {zoom = automatic} = settings
   if (!['none','crossfade','walk-in','fly-in'].includes(type)) throw new TypeError('Invalid transition')
   if (!Number.isFinite(duration) || duration < 0 || !Number.isFinite(zoom) || zoom < 1 || zoom > 2)
     throw new RangeError('Expected nonnegative duration and zoom between 1 and 2')
+  if (incomingZoom !== undefined && (!Number.isFinite(incomingZoom) || incomingZoom < .5 || incomingZoom > 1))
+    throw new RangeError('Expected incomingZoom between 0.5 and 1')
   if (center !== undefined && (!center || ![center.x, center.y].every(x => Number.isFinite(x) && x >= 0 && x <= 1)))
     throw new RangeError('Expected normalized transition center')
   if (typeof easing !== 'function' && !(typeof easing === 'string' && Object.prototype.hasOwnProperty.call(easings, easing)))
     throw new TypeError('Invalid transition easing')
-  return {type, duration, zoom, easing, center: center && {...center}}
+  return {type, duration, zoom, incomingZoom, easing, center: center && {...center}}
 }
 
 export function copyLink(input: LinkOptions): LinkOptions {

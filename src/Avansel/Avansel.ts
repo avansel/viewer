@@ -53,7 +53,7 @@ export class Avansel {
     this.controls = new Controls(this.camera, this.canvas, this.tweens)
     this.loop.updatable.push(this.controls, this.tweens)
     this.overlay = new Overlay(this)
-    this.transition = new SceneTransition(this.canvas, active => {
+    this.transition = new SceneTransition(this.canvas, this.camera.get(), active => {
       this.overlay.block(active)
       this.controls.transitioning = active
       this.controls.gyro.recenter()
@@ -107,8 +107,11 @@ export class Avansel {
           for (const area of scene.polygons) this.overlay.addPolygon(area)
           for (const marker of scene.hotspots) this.overlay.add(marker)
         }
-        this.render()
-        if (frame && !this.loop.suspended) this.transition.start(frame,visit.effect,requestId)
+        if (frame && !this.loop.suspended) {
+          // Never charge snapshot capture, upload or decoding to the first animation step.
+          this.loop.resetTime()
+          this.transition.start(frame, visit.effect, requestId, () => this.render())
+        } else this.render()
         if (requestId !== this.sequence || this.destroyed) return
         if (scene || previous) this.canvas.dispatchEvent(new CustomEvent('sceneChanged', {
           detail: {previous, id:this.sceneId, requestId, mode:visit?.arrival.mode, fallback:visit?.arrival.fallback}

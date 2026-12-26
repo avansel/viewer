@@ -34,10 +34,35 @@ export async function navigation(p) {
   assert.deepEqual(await p.evaluate(()=>[visits[1].mode,visits[1].lng,visits[1].lat,visits[1].fov]),['walkthrough',265,6,80])
   assert(await p.locator('[data-id=back]').isHidden())
   assert(await p.evaluate(()=>frames[0].bright>0 && frames[0].size<=1024*1024 && frames[1].name==='transitionEnd'))
-  await p.evaluate(()=>v.setView({lng:85,lat:0}).updateHotspot('back',{transition:'walk-in'}))
+  await p.evaluate(()=>{
+    v.setView({lng:85,lat:0}).updateHotspot('back',{transition:'walk-in'})
+    window.walkFrames = []
+    const sample = () => {
+      const frame = host.querySelector('.avansel-transition canvas')
+      if (!frame) return
+      const camera = v.camera.get()
+      const marker = v.viewToScreen({lat:0,lng:280})
+      walkFrames.push({zoom:camera.zoom,x:marker.x,opacity:Number(frame.style.opacity || 1),
+        outgoing:frame.style.transform,view:v.getView()})
+    }
+    v.canvas.addEventListener('viewChanged',sample)
+    v.canvas.addEventListener('transitionEnd',()=>v.canvas.removeEventListener('viewChanged',sample),{once:true})
+  })
   await p.getByRole('button',{name:'Back'}).click()
   await until(()=>frames.length===4)
   assert.deepEqual(await p.evaluate(()=>[visits[2].lng,frames[2].type,frames[3].name]),[270,'walk-in','transitionEnd'])
+  const walk = await p.evaluate(()=>walkFrames)
+  assert.equal(walk[0].zoom,1/1.15)
+  const overlap = walk.filter(f=>f.opacity>0 && f.opacity<1)
+  assert(overlap.length>1)
+  for (const f of overlap) {
+    const scale = Number(f.outgoing.slice(6,-1))
+    assert(Math.abs(scale-f.zoom/walk[0].zoom)<.00001)
+  }
+  assert(walk.some(f=>f.opacity===0 && f.zoom<1))
+  assert(walk.every(f=>f.view.lng===270 && f.view.lat===0 && f.view.fov===80))
+  assert.equal(walk.at(-1).zoom,1)
+  assert(walk.at(-1).x > walk[0].x)
   await p.evaluate(()=>{
     v.setView({lng:359,lat:18})
     v.goToScene('b',{navigation:'keep-direction',transition:{type:'fly-in',duration:3}})
@@ -83,16 +108,22 @@ export async function navigation(p) {
     }})
     window.sendReading = (alpha,beta=90)=>dispatchEvent(Object.assign(new Event('deviceorientation'),{alpha,beta,gamma:0}))
     v.setAutoRotate({enabled:true,delay:0,accelerationDuration:0})
-    window.enabled=v.enableGyroscope({smoothing:0})
+    window.enabled=v.enableGyroscope()
   })
   await until(()=>v.getGyroscopeState()==='starting')
-  await p.evaluate(()=>{sendReading(12)})
+  const first = await p.evaluate(async()=>{
+    const start = v.getView()
+    sendReading(12)
+    sendReading(10,92)
+    sendReading(2,95)
+    await new Promise(r=>requestAnimationFrame(r))
+    return {start,view:v.getView()}
+  })
   assert.equal(await p.evaluate(()=>enabled),'active')
-  await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))))
-  const yaw = await p.evaluate(()=>v.getView().lng)
-  await p.evaluate(()=>{sendReading(2,95)})
-  await until(()=>v.getView().lat>4.9)
-  assert(Math.abs((await p.evaluate(()=>v.getView().lng))-yaw-10)<.01)
+  assert(Math.abs(first.view.lng-first.start.lng-10)<.01)
+  assert(Math.abs(first.view.lat-first.start.lat-5)<.01)
+  await p.evaluate(()=>new Promise(r=>requestAnimationFrame(r)))
+  assert.deepEqual(await p.evaluate(()=>v.getView()),first.view)
   assert.equal(await p.evaluate(()=>v.getAutoRotate().state),'paused')
   const fov = await p.evaluate(()=>v.getView().fov)
   await p.mouse.wheel(0,-130)
@@ -121,4 +152,20 @@ export async function navigation(p) {
   await p.evaluate(()=>v.destroy())
   assert.equal(await p.locator('.avansel-transition').count(),0)
   assert.equal(await p.evaluate(()=>frames[13].name),'transitionCancel')
+
+  // Reverse the source types and interrupt a wider projection on a tiled panorama.
+  await p.evaluate(async()=>{
+    const {Avansel} = await import('/build/avansel.js')
+    window.v = new Avansel(host).start()
+    v.setScenes([{id:'start',type:'sphere',source:first},
+      {id:'tiles',type:'multires',levels:fx.levels(2),source:fx.tiles}],
+      {transition:{type:'walk-in',incomingZoom:.75,duration:4}})
+  })
+  await until(()=>v.getSceneId()==='start')
+  await p.evaluate(()=>v.goToScene('tiles',{arrival:{lng:8,lat:12,fov:55}}))
+  await until(()=>v.getSceneId()==='tiles' && v.camera.get().zoom<1)
+  await p.evaluate(()=>v.setView({lng:15}))
+  assert.deepEqual(await p.evaluate(()=>[v.getView(),v.camera.get().zoom]),[{lng:15,lat:12,fov:55},1])
+  assert.equal(await p.locator('.avansel-transition').count(),0)
+  await p.evaluate(()=>v.destroy())
 }

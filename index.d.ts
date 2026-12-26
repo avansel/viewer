@@ -8,7 +8,7 @@ export interface SphereOptions { align?: 'legacy' | 'center'; yawOffset?: number
 export type GyroscopeState = 'unsupported' | 'permission-required' | 'disabled' | 'requesting' |
   'starting' | 'active' | 'paused' | 'denied' | 'error'
 export interface GyroscopeOptions {
-  /** Time constant in seconds. Zero disables filtering. */
+  /** Optional smoothing time constant in seconds. Default 0 uses the latest reading directly. */
   smoothing?: number
   /** Maximum wait for a first valid reading in seconds. */
   timeout?: number
@@ -24,8 +24,12 @@ export interface TransitionOptions {
   type: TransitionType
   duration?: number
   easing?: EasingName | Easing
-  /** Outgoing frame magnification from 1 to 2. */
+  /** Walk-in speed multiplier. Default 1. Use duration for the total time in seconds. */
+  speed?: number
+  /** Fixed outgoing magnification from 1 to 2. Overrides speed. */
   zoom?: number
+  /** Optional independent walk-in start scale (0.5–1). Omit to match outgoing speed. */
+  incomingZoom?: number
   /** Fraction of viewport width and height, measured from top left. */
   center?: { x: number, y: number }
 }

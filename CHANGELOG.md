@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- Use the latest valid device orientation directly on the next rendered frame. Calibration uses the first sample even when several arrive before rendering. Call `enableGyroscope({smoothing: 0.085})` to restore the previous filter.
+- Synchronize both panoramas in walk-in transitions, including off-center links. Control duration and speed, or set outgoing and incoming zoom separately. The destination settles at its authored field of view.
+- Keep existing instant switches, crossfade and fly-in. The walk-in default duration is now 1.2 seconds. See [motion input](https://avansel.github.io/examples/gyroscope/) and [scene transitions](https://avansel.github.io/examples/navigation/).
+
 ## 0.6.0
 
 - Opt into relative gyroscope control with permission handling, recentering, smoothing and manual fallback.

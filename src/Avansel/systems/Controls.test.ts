@@ -93,6 +93,22 @@ describe('camera animation', () => {
     expect(setAnimationLoop).toHaveBeenLastCalledWith(null)
   })
 
+  it('starts a transition with a fresh frame after a slow panorama upload', () => {
+    const setAnimationLoop = vi.fn()
+    const loop = new Loop(controls.camera, {get: () => ({})} as Scene,
+      {get: () => ({render, setAnimationLoop})} as unknown as Renderer)
+    const tick = vi.fn()
+    loop.updatable.push({tick})
+    loop.start()
+    const frame = setAnimationLoop.mock.calls[0][0]
+    frame(10)
+    loop.resetTime()
+    frame(90)
+    frame(106)
+    expect(tick.mock.calls).toEqual([[0],[0],[.016]])
+    loop.stop()
+  })
+
   it('uses one loop, resets on visibility changes and bounds long frames', () => {
     const doc = Object.assign(new EventTarget(), {hidden: false})
     vi.stubGlobal('document', doc)
