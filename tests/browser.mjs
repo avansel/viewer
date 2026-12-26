@@ -84,6 +84,38 @@ for (const engine of [chromium, webkit]) {
     const before=await p.evaluate(()=>{v.withTween(true);return v.controls.position()})
     await p.waitForTimeout(100)
     assert.deepEqual(await p.evaluate(()=>v.controls.position()),before)
+    // Exercise the shipping defaults, including loss before the final mouseup.
+    await p.evaluate(() => {
+      window.releaseSpeeds = []
+      v.canvas.addEventListener('dragRelease', e => releaseSpeeds.push(e.detail.speed))
+      v.canvas.addEventListener('pointerdown', e => { window.mouseId = e.pointerId })
+      v.setView({lat:0, lng:90, fov:70})
+    })
+    await p.mouse.move(170, 140)
+    await p.mouse.down()
+    await p.mouse.move(245, 140, {steps: 5})
+    const end = await p.evaluate(() => {
+      const lng = v.getView().lng
+      v.canvas.dispatchEvent(new PointerEvent('lostpointercapture', {
+        pointerId: mouseId, pointerType: 'mouse', buttons: 0
+      }))
+      v.canvas.dispatchEvent(new PointerEvent('pointermove', {
+        pointerId: mouseId, pointerType: 'mouse', buttons: 0, clientX: 245, clientY: 140
+      }))
+      return lng
+    })
+    await p.mouse.up()
+    await p.waitForFunction(lng => v.getView().lng < lng, end, {timeout: 5000})
+    assert(await p.evaluate(() => releaseSpeeds.length === 1 && releaseSpeeds[0] > 0))
+    await p.mouse.down()
+    const stopped = await p.evaluate(() => v.getView())
+    await p.waitForTimeout(80)
+    assert.deepEqual(await p.evaluate(() => v.getView()), stopped)
+    await p.mouse.move(175, 140, {steps: 5})
+    await p.waitForTimeout(340)
+    await p.mouse.up()
+    assert(await p.evaluate(() => releaseSpeeds.length === 2 && releaseSpeeds[1] === 0))
+    await p.evaluate(() => { v.setView({lat:0, lng:90, fov:70}) })
     await p.evaluate(()=>host.style.width='330px')
     await until(()=>v.canvas.clientWidth===330)
     await p.evaluate(()=>{v.sphere('/missing.jpg')})

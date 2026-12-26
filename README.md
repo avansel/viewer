@@ -17,10 +17,10 @@ A JavaScript viewer for 360° photographs and virtual tours. Start with an equir
 
 ## Quick start
 
-Install the [0.3.2 release](https://github.com/avansel/viewer/releases/tag/v0.3.2) from GitHub.
+Install the [0.3.3 release](https://github.com/avansel/viewer/releases/tag/v0.3.3) from GitHub.
 
 ```sh
-npm install https://github.com/avansel/viewer/releases/download/v0.3.2/avansel-0.3.2.tgz
+npm install https://github.com/avansel/viewer/releases/download/v0.3.3/avansel-0.3.3.tgz
 ```
 
 Give the container a height. The viewer resizes with its container.
@@ -40,7 +40,7 @@ For a page without a bundler, use the [standalone browser example](https://avans
 
 ## Camera and input
 
-Drag to rotate. Use the mouse wheel or pinch to zoom. Call `withTween(false)` to disable interpolation.
+Drag to rotate. Release the mouse while moving to coast, or hold it still for 300 ms before releasing to stop. Press again or zoom with the wheel to interrupt the glide. Call `withTween(false)` to disable mouse inertia and interpolation. Touch panning and pinch zoom still respond directly.
 
 ```js
 viewer.setView({ lat: 10, lng: 135, fov: 65 })

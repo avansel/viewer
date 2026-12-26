@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.3
+
+- Track the grabbed panorama point during mouse drags and coast in the final direction on release.
+- Preserve momentum when the browser drops pointer capture just before confirming mouse release. Cancelled gestures and deliberate holds stay still.
+- Stop coasting on a new gesture, wheel zoom, view change, focus loss or stop(). Keep touch and pen input direct and respect withTween(false).
+
 ## 0.3.2
 
 - Cancel an active drag if a context menu interrupts it. Keep normal right-click behavior when idle.
