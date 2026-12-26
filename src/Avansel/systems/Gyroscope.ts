@@ -17,9 +17,9 @@ export class RelativeOrientation {
   private previous = new Vector3()
   private angle?: number
   private ready = false
-  private calibrated = false
+  private pending = false
 
-  reset() { this.ready = this.calibrated = false }
+  reset() { this.ready = this.pending = false }
 
   sample({alpha,beta,gamma}:Reading, screenAngle:number) {
     if (![alpha,beta,gamma,screenAngle].every(Number.isFinite)) return false
@@ -27,14 +27,23 @@ export class RelativeOrientation {
     this.angle = screenAngle
     this.raw.setFromEuler(this.angles.set(degToRad(beta),degToRad(gamma),degToRad(alpha),'ZXY'))
       .multiply(this.screen.setFromAxisAngle(up, -degToRad(screenAngle)))
-    this.ready = true
+    if (!this.ready) {
+      // Take the baseline on the first reading, even if more readings arrive
+      // before the first animation frame. Never queue older poses.
+      this.filtered.copy(this.raw)
+      this.previous.set(0,0,-1).applyQuaternion(this.raw)
+      this.ready = true
+    } else this.pending = true
     return true
   }
 
   advance(delta:number, smoothing:number, from:Direction): Direction | undefined {
-    if (!this.ready) return
-    if (this.calibrated) this.filtered.slerp(this.raw, smoothing ? 1-Math.exp(-delta/smoothing) : 1)
-    else this.filtered.copy(this.raw)
+    if (!this.pending) return
+    if (smoothing > 0) this.filtered.slerp(this.raw, 1-Math.exp(-delta/smoothing))
+    else {
+      this.filtered.copy(this.raw)
+      this.pending = false
+    }
     const v = this.ray.set(0,0,-1).applyQuaternion(this.filtered)
     const p = this.previous
     // Heading becomes indeterminate when looking straight up or down. Ignore
@@ -45,7 +54,6 @@ export class RelativeOrientation {
     const pitch = (r: Vector3) => Math.atan2(r.z, Math.hypot(r.x,r.y))
     const tilt = radToDeg(pitch(v)-pitch(p))
     p.copy(v)
-    if (!this.calibrated) { this.calibrated = true; return }
     if (Math.abs(yaw) + Math.abs(tilt) < 1e-9) return
     return {lng:normLng(from.lng+yaw), lat:normLat(from.lat+tilt)}
   }
@@ -67,7 +75,7 @@ export class Gyroscope {
   private session = 0
   private listening = false
   private disposed = false
-  private smoothing = .085
+  private smoothing = 0
   private timeout = 3
   private timer?: ReturnType<typeof setTimeout>
   private lastSample = 0
@@ -99,7 +107,7 @@ export class Gyroscope {
     if (changed) this.canvas.dispatchEvent(new CustomEvent('gyroscopeChange',{detail:{state:value}}))
   }
 
-  enable({smoothing = .085, timeout = 3}: GyroscopeOptions = {}): Promise<GyroscopeState> {
+  enable({smoothing = 0, timeout = 3}: GyroscopeOptions = {}): Promise<GyroscopeState> {
     if (this.disposed) throw new Error('Viewer has been destroyed')
     if (!Number.isFinite(smoothing) || smoothing < 0 || !Number.isFinite(timeout) || timeout <= 0 || timeout > 60)
       throw new RangeError('Expected nonnegative smoothing and timeout in (0,60] seconds')

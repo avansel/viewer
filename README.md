@@ -8,10 +8,10 @@ A JavaScript viewer for 360° photographs and virtual tours. Start with an equir
 
 ## Quick start
 
-Install the [0.6.0 release](https://github.com/avansel/viewer/releases/tag/v0.6.0) from GitHub.
+Install the [0.7.0 release](https://github.com/avansel/viewer/releases/tag/v0.7.0) from GitHub.
 
 ```sh
-npm install https://github.com/avansel/viewer/releases/download/v0.6.0/avansel-0.6.0.tgz
+npm install https://github.com/avansel/viewer/releases/download/v0.7.0/avansel-0.7.0.tgz
 ```
 
 Give the container a height. The viewer resizes with its container.

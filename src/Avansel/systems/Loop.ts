@@ -15,7 +15,7 @@ export default class Loop {
     this.renderer = renderer.get()
   }
 
-  private resetTime = () => { this.last = undefined }
+  resetTime = () => { this.last = undefined }
 
   private frame = (now: number) => {
     if (!this.running || document.hidden) return

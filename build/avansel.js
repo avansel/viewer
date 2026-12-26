@@ -28991,9 +28991,9 @@ class RelativeOrientation {
         this.ray = new Vector3();
         this.previous = new Vector3();
         this.ready = false;
-        this.calibrated = false;
+        this.pending = false;
     }
-    reset() { this.ready = this.calibrated = false; }
+    reset() { this.ready = this.pending = false; }
     sample({ alpha, beta, gamma }, screenAngle) {
         if (![alpha, beta, gamma, screenAngle].every(Number.isFinite))
             return false;
@@ -29002,16 +29002,26 @@ class RelativeOrientation {
         this.angle = screenAngle;
         this.raw.setFromEuler(this.angles.set(degToRad(beta), degToRad(gamma), degToRad(alpha), 'ZXY'))
             .multiply(this.screen.setFromAxisAngle(up, -degToRad(screenAngle)));
-        this.ready = true;
+        if (!this.ready) {
+            // Take the baseline on the first reading, even if more readings arrive
+            // before the first animation frame. Never queue older poses.
+            this.filtered.copy(this.raw);
+            this.previous.set(0, 0, -1).applyQuaternion(this.raw);
+            this.ready = true;
+        }
+        else
+            this.pending = true;
         return true;
     }
     advance(delta, smoothing, from) {
-        if (!this.ready)
+        if (!this.pending)
             return;
-        if (this.calibrated)
-            this.filtered.slerp(this.raw, smoothing ? 1 - Math.exp(-delta / smoothing) : 1);
-        else
+        if (smoothing > 0)
+            this.filtered.slerp(this.raw, 1 - Math.exp(-delta / smoothing));
+        else {
             this.filtered.copy(this.raw);
+            this.pending = false;
+        }
         const v = this.ray.set(0, 0, -1).applyQuaternion(this.filtered);
         const p = this.previous;
         // Heading becomes indeterminate when looking straight up or down. Ignore
@@ -29022,10 +29032,6 @@ class RelativeOrientation {
         const pitch = (r) => Math.atan2(r.z, Math.hypot(r.x, r.y));
         const tilt = radToDeg(pitch(v) - pitch(p));
         p.copy(v);
-        if (!this.calibrated) {
-            this.calibrated = true;
-            return;
-        }
         if (Math.abs(yaw) + Math.abs(tilt) < 1e-9)
             return;
         return { lng: normLng(from.lng + yaw), lat: normLat(from.lat + tilt) };
@@ -29048,7 +29054,7 @@ class Gyroscope {
         this.session = 0;
         this.listening = false;
         this.disposed = false;
-        this.smoothing = .085;
+        this.smoothing = 0;
         this.timeout = 3;
         this.lastSample = 0;
         this.paused = false;
@@ -29107,7 +29113,7 @@ class Gyroscope {
         if (changed)
             this.canvas.dispatchEvent(new CustomEvent('gyroscopeChange', { detail: { state: value } }));
     }
-    enable({ smoothing = .085, timeout = 3 } = {}) {
+    enable({ smoothing = 0, timeout = 3 } = {}) {
         if (this.disposed)
             throw new Error('Viewer has been destroyed');
         if (!Number.isFinite(smoothing) || smoothing < 0 || !Number.isFinite(timeout) || timeout <= 0 || timeout > 60)
@@ -30327,17 +30333,35 @@ function mapHeading(lng, sourceNorth, targetNorth) {
     finite(lng, sourceNorth, targetNorth);
     return normLng(normLng(lng) - normLng(sourceNorth) + normLng(targetNorth));
 }
+// Integrate a raised-cosine velocity ramp at either end. The central 60%
+// has constant speed, so the dissolve happens without accelerating either view.
+function walkProgress(t) {
+    const ramp = .2;
+    const rise = (u) => (u - ramp / Math.PI * Math.sin(Math.PI * u / ramp)) / (2 * (1 - ramp));
+    if (t < ramp)
+        return rise(t);
+    if (t > 1 - ramp)
+        return 1 - rise(1 - t);
+    return (t - ramp / 2) / (1 - ramp);
+}
 function transitionOptions(input = 'none') {
-    const { type, duration = .6, zoom = 1.25, easing = 'easeInOutCubic', center } = typeof input === 'string' ? { type: input } : input;
+    const settings = typeof input === 'string' ? { type: input } : input;
+    const { type, duration = type === 'walk-in' ? 1.2 : .6, speed = 1, incomingZoom, easing = type === 'walk-in' ? walkProgress : 'easeInOutCubic', center } = settings;
+    if (!Number.isFinite(speed) || speed < 0)
+        throw new RangeError('Expected nonnegative walk-in speed');
+    const automatic = type === 'walk-in' ? Math.min(2, Math.pow(1.15, speed * duration / 1.2)) : 1.25;
+    const { zoom = automatic } = settings;
     if (!['none', 'crossfade', 'walk-in', 'fly-in'].includes(type))
         throw new TypeError('Invalid transition');
     if (!Number.isFinite(duration) || duration < 0 || !Number.isFinite(zoom) || zoom < 1 || zoom > 2)
         throw new RangeError('Expected nonnegative duration and zoom between 1 and 2');
+    if (incomingZoom !== undefined && (!Number.isFinite(incomingZoom) || incomingZoom < .5 || incomingZoom > 1))
+        throw new RangeError('Expected incomingZoom between 0.5 and 1');
     if (center !== undefined && (!center || ![center.x, center.y].every(x => Number.isFinite(x) && x >= 0 && x <= 1)))
         throw new RangeError('Expected normalized transition center');
     if (typeof easing !== 'function' && !(typeof easing === 'string' && Object.prototype.hasOwnProperty.call(easings, easing)))
         throw new TypeError('Invalid transition easing');
-    return { type, duration, zoom, easing, center: center && { ...center } };
+    return { type, duration, zoom, incomingZoom, easing, center: center && { ...center } };
 }
 function copyLink(input) {
     const { navigation, transition, arrival, reverseHotspotId } = input;
@@ -30633,6 +30657,12 @@ function sceneMap(scenes) {
     return map;
 }
 
+// A perspective camera scales distance from the optical center by zoom.
+// Widen the projection without changing the authored FOV, or going past the viewer limit.
+function arrivalZoom(fov, scale) {
+    const halfAngle = Math.PI / 360;
+    return Math.max(scale, Math.tan(fov * halfAngle) / Math.tan(controls.fovMax * halfAngle));
+}
 // Keep just one outgoing frame, at most 1 MP, regardless of devicePixelRatio.
 // WebGL has a transient drawing buffer, so copy in the same task as render().
 function capture(canvas, render, options) {
@@ -30661,8 +30691,9 @@ function capture(canvas, render, options) {
 }
 class SceneTransition {
     get active() { return this.running; }
-    constructor(canvas, block) {
+    constructor(canvas, camera, block) {
         this.canvas = canvas;
+        this.camera = camera;
         this.block = block;
         this.timeline = new Tweens();
         this.listeners = new AbortController();
@@ -30674,10 +30705,31 @@ class SceneTransition {
         document.addEventListener('visibilitychange', this.cancel, options);
         window.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change', this.cancel, options);
     }
-    start(frame, options, requestId) {
+    start(frame, options, requestId, render) {
         const { duration, easing, zoom, center = { x: .5, y: .5 } } = options;
         const type = options.type === 'fly-in' && !window.CSS?.supports('mask-image', 'radial-gradient(transparent, black)')
             ? 'crossfade' : options.type;
+        const walk = type === 'walk-in';
+        const matched = walk && options.incomingZoom === undefined;
+        const startZoom = walk ? arrivalZoom(this.camera.fov, options.incomingZoom ?? 1 / zoom) : 1;
+        const movingArrival = startZoom < 1;
+        // When the FOV limit shortens the move, shorten both sides by the same amount.
+        const endZoom = matched ? 1 / startZoom : zoom;
+        const project = (scale) => {
+            if (this.camera.zoom === scale)
+                return;
+            this.camera.zoom = scale;
+            // Match the outgoing CSS transform origin even for an off-center hotspot.
+            // A full-size view offset shifts the optical center without rotating the camera.
+            if (scale === 1)
+                this.camera.clearViewOffset();
+            else {
+                const w = this.camera.aspect;
+                this.camera.setViewOffset(w, 1, (.5 - center.x) * (1 - scale) * w, (.5 - center.y) * (1 - scale), w, 1);
+            }
+            // Refresh the tile frustum and screen projections without changing the stored view.
+            this.canvas.dispatchEvent(new Event('viewChanged'));
+        };
         const origin = center.x * 100 + '% ' + center.y * 100 + '%';
         const clip = document.createElement('div');
         clip.className = 'avansel-transition';
@@ -30690,19 +30742,40 @@ class SceneTransition {
         this.block(true);
         const emit = (name) => this.canvas.dispatchEvent(new CustomEvent(name, { detail: { type, requestId } }));
         const finish = (name) => {
+            if (movingArrival) {
+                this.timeline.cancel(clip);
+                // Stop and visibility changes may prevent the next frame from rendering.
+                if (this.camera.zoom !== 1) {
+                    project(1);
+                    render();
+                }
+            }
             clip.remove();
             frame.width = frame.height = 0;
             this.running = false;
             this.block(false);
             emit(name);
         };
+        if (movingArrival) {
+            // Fade only while both views are cruising, between the two velocity ramps.
+            frame.style.opacity = '1';
+            this.timeline.start(clip, 'fade', {
+                from: 1, to: 0, delay: duration * .2, duration: duration * .6, easing: 'easeInOutSine',
+                update: value => { frame.style.opacity = String(value); }
+            });
+        }
         this.timeline.start(this, 'transition', {
             from: 0, to: 1, duration, easing,
             update: fraction => {
                 const t = Math.max(0, Math.min(1, fraction));
+                // A common exponential multiplier gives both images identical relative
+                // motion at every screen radius, regardless of their starting scales.
+                const scale = walk ? Math.pow(endZoom, t) : 1 + (zoom - 1) * t;
                 if (type !== 'crossfade')
-                    frame.style.transform = 'scale(' + (1 + (zoom - 1) * t) + ')';
-                if (type === 'fly-in') {
+                    frame.style.transform = 'scale(' + scale + ')';
+                if (movingArrival)
+                    project(matched ? scale / endZoom : Math.pow(startZoom, 1 - t));
+                else if (type === 'fly-in') {
                     const edge = 116 * t;
                     clip.style.maskImage = 'radial-gradient(circle farthest-corner at ' + origin +
                         ',transparent ' + (edge - 16) + '%,black ' + edge + '%)';
@@ -30713,6 +30786,11 @@ class SceneTransition {
             onComplete: () => finish('transitionEnd'),
             onCancel: () => finish('transitionCancel')
         });
+        if (movingArrival)
+            project(startZoom);
+        if (!this.running)
+            return;
+        render();
         emit('transitionStart');
     }
     tick(delta) { this.timeline.tick(delta); }
@@ -30743,7 +30821,7 @@ class Avansel {
         this.controls = new Controls(this.camera, this.canvas, this.tweens);
         this.loop.updatable.push(this.controls, this.tweens);
         this.overlay = new Overlay(this);
-        this.transition = new SceneTransition(this.canvas, active => {
+        this.transition = new SceneTransition(this.canvas, this.camera.get(), active => {
             this.overlay.block(active);
             this.controls.transitioning = active;
             this.controls.gyro.recenter();
@@ -30799,9 +30877,13 @@ class Avansel {
                     for (const marker of scene.hotspots)
                         this.overlay.add(marker);
                 }
-                this.render();
-                if (frame && !this.loop.suspended)
-                    this.transition.start(frame, visit.effect, requestId);
+                if (frame && !this.loop.suspended) {
+                    // Never charge snapshot capture, upload or decoding to the first animation step.
+                    this.loop.resetTime();
+                    this.transition.start(frame, visit.effect, requestId, () => this.render());
+                }
+                else
+                    this.render();
                 if (requestId !== this.sequence || this.destroyed)
                     return;
                 if (scene || previous)
