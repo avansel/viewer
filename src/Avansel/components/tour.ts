@@ -1,3 +1,4 @@
+import { copyLink } from './navigation'
 import { copyPolygon } from './hotspot/polygon'
 import type { SceneSpec } from '../Types'
 import { validateHotspot } from './hotspot/Overlay'
@@ -10,12 +11,14 @@ export function sceneMap(scenes: SceneSpec[]) {
       throw new TypeError('Expected a sphere or multires source')
     if (!Object.values(scene.view ?? {}).every(Number.isFinite))
       throw new TypeError('Scene view must contain finite numbers')
+    if (scene.northLng !== undefined && !Number.isFinite(scene.northLng))
+      throw new TypeError('northLng must be finite')
     const ids = new Set<string>()
     const hotspots = (scene.hotspots ?? []).map(marker => {
       validateHotspot(marker)
       if (ids.has(marker.id)) throw new Error('Duplicate hotspot id: ' + marker.id)
       ids.add(marker.id)
-      return {...marker}
+      return {...marker, ...copyLink(marker)}
     })
     const polygons = (scene.polygons ?? []).map(copyPolygon)
     if (new Set(polygons.map(p => p.id)).size !== polygons.length) throw new Error('Duplicate polygon id')

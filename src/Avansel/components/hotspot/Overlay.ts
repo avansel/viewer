@@ -1,3 +1,4 @@
+import { copyLink } from '../navigation'
 import { copyPolygon, projectPolygon, contains } from './polygon'
 import type { Hotspot, Polygon } from '../../Types'
 import type { Avansel } from '../../Avansel'
@@ -35,6 +36,12 @@ export default class Overlay {
     viewer.canvas.addEventListener('viewChanged', this.draw)
   }
 
+  private blocked = false
+  block(value: boolean) {
+    this.blocked = value
+    this.root.style.visibility = value ? 'hidden' : ''
+  }
+
   add(marker: Hotspot) {
     validateHotspot(marker)
     if (this.markers.has(marker.id)) throw new Error('Duplicate hotspot id: ' + marker.id)
@@ -44,12 +51,13 @@ export default class Overlay {
     button.dataset.id = marker.id
     button.textContent = marker.label
     button.style.cssText = 'position:absolute;transform:translate(-50%,-50%);pointer-events:auto;touch-action:manipulation'
-    const item = {data:{...marker}, button}
+    const item = {data:{...marker,...copyLink(marker)}, button}
     button.addEventListener('click', () => {
+      if (this.blocked || this.markers.get(item.data.id) !== item) return
       const {id, target} = item.data
       const detail = {id, target, sceneId:this.viewer.getSceneId()}
       const navigate = this.viewer.canvas.dispatchEvent(new CustomEvent('hotspotClick', {detail,cancelable:true}))
-      if (navigate && target && this.markers.get(id) === item) this.viewer.goToScene(target)
+      if (navigate && target && this.markers.get(id) === item) this.viewer.goToScene(target, item.data)
     })
     this.markers.set(marker.id, item)
     this.root.append(button)
@@ -61,7 +69,7 @@ export default class Overlay {
     if (!item) throw new Error('Unknown hotspot: ' + id)
     const data = {...item.data,...changes,id}
     validateHotspot(data)
-    item.data = data
+    item.data = {...data,...copyLink(data)}
     if (item.button.textContent !== data.label) item.button.textContent = data.label
     this.draw()
   }
@@ -117,10 +125,11 @@ export default class Overlay {
   }
 
   private activate(item: Area) {
+    if (this.blocked || this.areas.get(item.data.id) !== item) return
     const {id, target} = item.data
     const detail = {id, target, sceneId:this.viewer.getSceneId()}
     const navigate = this.viewer.canvas.dispatchEvent(new CustomEvent('polygonClick', {detail,cancelable:true}))
-    if (navigate && target && this.areas.get(id) === item) this.viewer.goToScene(target)
+    if (navigate && target && this.areas.get(id) === item) this.viewer.goToScene(target, item.data)
   }
 
   // Let the canvas own pointer gestures so dragging across an area still rotates.

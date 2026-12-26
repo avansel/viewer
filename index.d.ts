@@ -5,10 +5,51 @@ export type TileResolver = (side: string, level: number, x: number, y: number) =
 export type TileSource = string | (() => TileResolver)
 export type Direction = Pick<CameraPosition, 'lat' | 'lng'>
 export interface SphereOptions { align?: 'legacy' | 'center'; yawOffset?: number }
-export interface Hotspot extends Direction { id: string; label: string; target?: string }
-export interface Polygon { id: string; label: string; vertices: Direction[]; target?: string }
+export type GyroscopeState = 'unsupported' | 'permission-required' | 'disabled' | 'requesting' |
+  'starting' | 'active' | 'paused' | 'denied' | 'error'
+export interface GyroscopeOptions {
+  /** Time constant in seconds. Zero disables filtering. */
+  smoothing?: number
+  /** Maximum wait for a first valid reading in seconds. */
+  timeout?: number
+}
+export type NavigationMode = 'default-view' | 'keep-direction' | 'walkthrough'
+export interface NavigationOptions {
+  mode: NavigationMode
+  keepPitch?: boolean
+  keepFov?: boolean
+}
+export type TransitionType = 'none' | 'crossfade' | 'walk-in' | 'fly-in'
+export interface TransitionOptions {
+  type: TransitionType
+  duration?: number
+  easing?: EasingName | Easing
+  /** Outgoing frame magnification from 1 to 2. */
+  zoom?: number
+  /** Fraction of viewport width and height, measured from top left. */
+  center?: { x: number, y: number }
+}
+export interface TourOptions {
+  navigation?: NavigationMode | NavigationOptions
+  transition?: TransitionType | TransitionOptions
+}
+export interface LinkOptions extends TourOptions {
+  reverseHotspotId?: string
+  arrival?: Partial<CameraPosition>
+}
+export interface Arrival {
+  view: CameraPosition
+  mode: NavigationMode | 'custom-arrival'
+  fallback?: 'missing-calibration' | 'missing-backlink' | 'ambiguous-backlink'
+}
+export function mapHeading(lng: number, sourceNorth: number, targetNorth: number): number
+export function resolveArrival(source: SceneSpec | null, target: SceneSpec, current: CameraPosition, options?: LinkOptions): Arrival
+
+export interface Hotspot extends Direction, LinkOptions { id: string; label: string; target?: string }
+export interface Polygon extends LinkOptions { id: string; label: string; vertices: Direction[]; target?: string }
 export type SceneSpec = {
   id: string
+  northLng?: number
   view?: Partial<CameraPosition>
   hotspots?: Hotspot[]
   polygons?: Polygon[]
@@ -99,6 +140,10 @@ export class Avansel {
   pauseAutoRotate(): this
   resumeAutoRotate(): this
   getAutoRotate(): AutoRotateStatus
+  enableGyroscope(options?: GyroscopeOptions): Promise<GyroscopeState>
+  disableGyroscope(): this
+  recenterGyroscope(): this
+  getGyroscopeState(): GyroscopeState
   withTween(enabled: boolean): this
   getView(): CameraPosition
   setView(view: Partial<CameraPosition>, smooth?: boolean): this
@@ -108,8 +153,8 @@ export class Avansel {
   cancelAnimations(target: object): void
   screenToView(clientX: number, clientY: number): Direction & {x: number; y: number; z: number}
   viewToScreen(direction: Direction): {x: number; y: number; visible: boolean}
-  setScenes(scenes: SceneSpec[], start?: string): this
-  goToScene(id: string): this
+  setScenes(scenes: SceneSpec[], start?: string | TourOptions, defaults?: TourOptions): this
+  goToScene(id: string, options?: LinkOptions): this
   getSceneId(): string | null
   addHotspot(marker: Hotspot): this
   updateHotspot(id: string, changes: Partial<Hotspot>): this

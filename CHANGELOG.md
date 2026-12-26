@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- Opt into relative gyroscope control with permission handling, recentering, smoothing and manual fallback.
+- Set scene headings, preserve the viewing direction, follow reciprocal links or specify a custom arrival.
+- Choose a crossfade, walk-in or radial fly-in transition per tour or link. Honor reduced motion and interrupt on manual input.
+- Existing tours still use the destination view and switch immediately. Sensors are disabled by default.
+- Explore the [public API reference](https://avansel.github.io/api/) and [interactive examples](https://avansel.github.io/examples/).
+
 ## 0.5.0
 
 - Add optional continuous panorama rotation with adjustable speed, direction, easing, delay and idle resume.

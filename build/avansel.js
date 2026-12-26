@@ -363,13 +363,13 @@ function seededRandom( s ) {
 
 }
 
-function degToRad$1( degrees ) {
+function degToRad$2( degrees ) {
 
 	return degrees * DEG2RAD;
 
 }
 
-function radToDeg$1( radians ) {
+function radToDeg$2( radians ) {
 
 	return radians * RAD2DEG;
 
@@ -531,8 +531,8 @@ var MathUtils = /*#__PURE__*/Object.freeze({
 	randFloat: randFloat,
 	randFloatSpread: randFloatSpread,
 	seededRandom: seededRandom,
-	degToRad: degToRad$1,
-	radToDeg: radToDeg$1,
+	degToRad: degToRad$2,
+	radToDeg: radToDeg$2,
 	isPowerOfTwo: isPowerOfTwo,
 	ceilPowerOfTwo: ceilPowerOfTwo,
 	floorPowerOfTwo: floorPowerOfTwo,
@@ -28814,19 +28814,19 @@ class Loop {
     }
 }
 
-const { degToRad, radToDeg, clamp } = MathUtils;
+const { degToRad: degToRad$1, radToDeg: radToDeg$1, clamp } = MathUtils;
 const historyMs = 160;
 const holdMs = 300;
 // Project the grabbed ray back onto the pointer's new screen position.
 // With a level horizon and a perspective camera its elevation satisfies
 // sin(elevation) = (sin(pitch) + v*cos(pitch))/sqrt(1 + u*u + v*v).
 function trackPoint(start, origin, to, rect, gain) {
-    const f = Math.max(1, rect.height) / (2 * Math.tan(degToRad(start.fov / 2)));
+    const f = Math.max(1, rect.height) / (2 * Math.tan(degToRad$1(start.fov / 2)));
     const u0 = (origin.x - rect.left - rect.width / 2) / f;
     const v0 = (rect.top + rect.height / 2 - origin.y) / f;
     const u = u0 + ((to.x - origin.x) * gain) / f;
     const v = v0 - ((to.y - origin.y) * gain) / f;
-    const p0 = degToRad(start.lat);
+    const p0 = degToRad$1(start.lat);
     const alt = (Math.sin(p0) + v0 * Math.cos(p0)) / Math.hypot(1, u0, v0);
     const value = (alt * Math.hypot(1, u, v)) / Math.hypot(1, v);
     const p = Math.asin(clamp(value, -1, 1)) - Math.atan(v);
@@ -28839,8 +28839,8 @@ function trackPoint(start, origin, to, rect, gain) {
     const exactYaw = Math.atan2(u0, Math.max(1e-8, d0)) - Math.atan2(u, Math.max(1e-8, d));
     const flatPitch = p0 + Math.atan(v0) - Math.atan(v);
     return {
-        lat: clamp(radToDeg(flatPitch + (p - flatPitch) * weight), -89.99, 89.99),
-        lng: start.lng + radToDeg(flatYaw + (exactYaw - flatYaw) * weight)
+        lat: clamp(radToDeg$1(flatPitch + (p - flatPitch) * weight), -89.99, 89.99),
+        lng: start.lng + radToDeg$1(flatYaw + (exactYaw - flatYaw) * weight)
     };
 }
 class DragMotion {
@@ -28941,6 +28941,250 @@ class DragMotion {
         if (Math.hypot(velocity.lng, velocity.lat) < current.fov * 0.008)
             this.stop();
         return next;
+    }
+}
+
+const sides = ['f', 'b', 'l', 'r', 'u', 'd'];
+const latLngToPos = (lat, lng) => {
+    const phi = MathUtils.degToRad(90 - lat);
+    const theta = MathUtils.degToRad(lng);
+    const radius = 50;
+    let pos = { x: 0, y: 0, z: 0 };
+    pos.x = radius * Math.sin(phi) * Math.cos(theta);
+    pos.y = radius * Math.cos(phi);
+    pos.z = radius * Math.sin(phi) * Math.sin(theta);
+    return pos;
+};
+// Work in image pixels until the last step. At level 15 a rounded world-space
+// tile width would select a different column thousands of pixels away.
+function tilesFor(level, { tileSize, size }, bounds) {
+    if (!bounds?.x || !bounds?.y)
+        return [];
+    const units = (pano.tileBase + pano.maxLevels - level) / size;
+    const count = Math.ceil(size / tileSize);
+    const index = (value) => MathUtils.clamp(Math.floor(value * size / tileSize), 0, count - 1);
+    const tiles = [];
+    for (let x = index(bounds.x.min); x <= index(bounds.x.max); x++) {
+        for (let y = index(bounds.y.min); y <= index(bounds.y.max); y++) {
+            tiles.push({
+                x, y, offsetX: x * tileSize * units, offsetY: y * tileSize * units,
+                width: Math.min(tileSize, size - x * tileSize) * units,
+                height: Math.min(tileSize, size - y * tileSize) * units
+            });
+        }
+    }
+    return tiles;
+}
+const normLng = (lng) => ((lng % 360) + 360) % 360;
+const normLat = (lat) => MathUtils.clamp(lat, -90, 90);
+
+const up = new Vector3(0, 0, 1);
+const { degToRad, radToDeg } = MathUtils;
+// DeviceOrientation uses intrinsic Z, X', Y'' rotations. In earth coordinates
+// +Z is up. Look through the back of the screen, keeping the panorama level.
+class RelativeOrientation {
+    constructor() {
+        this.angles = new Euler();
+        this.screen = new Quaternion();
+        this.raw = new Quaternion();
+        this.filtered = new Quaternion();
+        this.ray = new Vector3();
+        this.previous = new Vector3();
+        this.ready = false;
+        this.calibrated = false;
+    }
+    reset() { this.ready = this.calibrated = false; }
+    sample({ alpha, beta, gamma }, screenAngle) {
+        if (![alpha, beta, gamma, screenAngle].every(Number.isFinite))
+            return false;
+        if (screenAngle !== this.angle)
+            this.reset();
+        this.angle = screenAngle;
+        this.raw.setFromEuler(this.angles.set(degToRad(beta), degToRad(gamma), degToRad(alpha), 'ZXY'))
+            .multiply(this.screen.setFromAxisAngle(up, -degToRad(screenAngle)));
+        this.ready = true;
+        return true;
+    }
+    advance(delta, smoothing, from) {
+        if (!this.ready)
+            return;
+        if (this.calibrated)
+            this.filtered.slerp(this.raw, smoothing ? 1 - Math.exp(-delta / smoothing) : 1);
+        else
+            this.filtered.copy(this.raw);
+        const v = this.ray.set(0, 0, -1).applyQuaternion(this.filtered);
+        const p = this.previous;
+        // Heading becomes indeterminate when looking straight up or down. Ignore
+        // azimuth at the pole and the half turn when crossing its singularity.
+        const stable = Math.abs(v.z) < .999 && Math.abs(p.z) < .999;
+        const turn = stable ? radToDeg(Math.atan2(v.x * p.y - v.y * p.x, v.x * p.x + v.y * p.y)) : 0;
+        const yaw = Math.abs(turn) > 90 && Math.abs(v.z) > .95 && Math.abs(p.z) > .95 ? 0 : turn;
+        const pitch = (r) => Math.atan2(r.z, Math.hypot(r.x, r.y));
+        const tilt = radToDeg(pitch(v) - pitch(p));
+        p.copy(v);
+        if (!this.calibrated) {
+            this.calibrated = true;
+            return;
+        }
+        if (Math.abs(yaw) + Math.abs(tilt) < 1e-9)
+            return;
+        return { lng: normLng(from.lng + yaw), lat: normLat(from.lat + tilt) };
+    }
+}
+function sensor() {
+    const doc = document;
+    const policy = doc.permissionsPolicy ?? doc.featurePolicy;
+    if (!window.isSecureContext || ['accelerometer', 'gyroscope'].some(key => policy?.allowsFeature?.(key) === false))
+        return;
+    return window.DeviceOrientationEvent;
+}
+class Gyroscope {
+    constructor(canvas, claim, release) {
+        this.canvas = canvas;
+        this.claim = claim;
+        this.release = release;
+        this.tracker = new RelativeOrientation();
+        this.state = 'disabled';
+        this.session = 0;
+        this.listening = false;
+        this.disposed = false;
+        this.smoothing = .085;
+        this.timeout = 3;
+        this.lastSample = 0;
+        this.paused = false;
+        this.granted = false;
+        // One watchdog per session, never allocate a timer for each sensor event.
+        this.expire = () => {
+            if (!this.listening)
+                return;
+            const left = 10000 - (performance.now() - this.lastSample);
+            if (!this.active || left <= 0)
+                this.finish('error');
+            else
+                this.timer = setTimeout(this.expire, left);
+        };
+        this.read = (event) => {
+            const angle = window.screen?.orientation?.angle ?? window.orientation ?? 0;
+            if (!this.listening || !this.tracker.sample(event, angle))
+                return;
+            this.lastSample = performance.now();
+            if (!this.active) {
+                this.claim();
+                if (this.listening)
+                    this.change('active');
+            }
+        };
+        this.visibility = () => {
+            if (document.hidden || this.paused) {
+                if (this.listening) {
+                    this.detach();
+                    this.change('paused');
+                }
+            }
+            else if (this.state === 'paused')
+                this.listen();
+        };
+        document.addEventListener('visibilitychange', this.visibility);
+    }
+    status() {
+        if (this.disposed || this.state !== 'disabled')
+            return this.state;
+        const api = sensor();
+        if (!api)
+            return 'unsupported';
+        return api.requestPermission && !this.granted ? 'permission-required' : 'disabled';
+    }
+    get active() { return this.state === 'active'; }
+    change(value) {
+        const changed = value !== this.state;
+        if (changed && this.active)
+            this.release?.();
+        this.state = value;
+        if (value !== 'starting' && value !== 'requesting') {
+            this.resolve?.(value);
+            this.resolve = undefined;
+        }
+        if (changed)
+            this.canvas.dispatchEvent(new CustomEvent('gyroscopeChange', { detail: { state: value } }));
+    }
+    enable({ smoothing = .085, timeout = 3 } = {}) {
+        if (this.disposed)
+            throw new Error('Viewer has been destroyed');
+        if (!Number.isFinite(smoothing) || smoothing < 0 || !Number.isFinite(timeout) || timeout <= 0 || timeout > 60)
+            throw new RangeError('Expected nonnegative smoothing and timeout in (0,60] seconds');
+        this.smoothing = smoothing;
+        this.timeout = timeout;
+        if (this.active)
+            return Promise.resolve(this.state);
+        const api = sensor();
+        if (!api) {
+            this.finish('unsupported');
+            return Promise.resolve('unsupported');
+        }
+        this.detach();
+        const id = ++this.session;
+        this.resolve?.('disabled');
+        const result = new Promise(resolve => { this.resolve = resolve; });
+        const accept = (permission) => {
+            if (id !== this.session)
+                return;
+            if (permission !== 'granted') {
+                this.finish('denied');
+                return;
+            }
+            this.granted = true;
+            this.listen();
+        };
+        if (api.requestPermission && !this.granted) {
+            // Preserve transient activation. Do not await or prompt at construction.
+            try {
+                const permission = api.requestPermission();
+                this.change('requesting');
+                Promise.resolve(permission).then(accept, () => accept('denied'));
+            }
+            catch {
+                this.finish('denied');
+            }
+        }
+        else
+            accept('granted');
+        return result;
+    }
+    listen() {
+        if (document.hidden || this.paused) {
+            this.change('paused');
+            return;
+        }
+        this.listening = true;
+        window.addEventListener('deviceorientation', this.read);
+        this.timer = setTimeout(this.expire, this.timeout * 1000);
+        this.change('starting');
+    }
+    advance(delta, from) {
+        if (this.active)
+            return this.tracker.advance(delta, this.smoothing, from);
+    }
+    recenter() { this.tracker.reset(); }
+    suspend(paused) {
+        this.paused = paused;
+        this.visibility();
+    }
+    detach() {
+        this.listening = false;
+        clearTimeout(this.timer);
+        window.removeEventListener('deviceorientation', this.read);
+        this.tracker.reset();
+    }
+    finish(state) {
+        this.session++;
+        this.detach();
+        this.change(state);
+    }
+    disable() { this.finish('disabled'); }
+    destroy() {
+        this.disposed = true;
+        document.removeEventListener('visibilitychange', this.visibility);
+        this.disable();
     }
 }
 
@@ -29360,40 +29604,6 @@ class AutoRotate {
     }
 }
 
-const sides = ['f', 'b', 'l', 'r', 'u', 'd'];
-const latLngToPos = (lat, lng) => {
-    const phi = MathUtils.degToRad(90 - lat);
-    const theta = MathUtils.degToRad(lng);
-    const radius = 50;
-    let pos = { x: 0, y: 0, z: 0 };
-    pos.x = radius * Math.sin(phi) * Math.cos(theta);
-    pos.y = radius * Math.cos(phi);
-    pos.z = radius * Math.sin(phi) * Math.sin(theta);
-    return pos;
-};
-// Work in image pixels until the last step. At level 15 a rounded world-space
-// tile width would select a different column thousands of pixels away.
-function tilesFor(level, { tileSize, size }, bounds) {
-    if (!bounds?.x || !bounds?.y)
-        return [];
-    const units = (pano.tileBase + pano.maxLevels - level) / size;
-    const count = Math.ceil(size / tileSize);
-    const index = (value) => MathUtils.clamp(Math.floor(value * size / tileSize), 0, count - 1);
-    const tiles = [];
-    for (let x = index(bounds.x.min); x <= index(bounds.x.max); x++) {
-        for (let y = index(bounds.y.min); y <= index(bounds.y.max); y++) {
-            tiles.push({
-                x, y, offsetX: x * tileSize * units, offsetY: y * tileSize * units,
-                width: Math.min(tileSize, size - x * tileSize) * units,
-                height: Math.min(tileSize, size - y * tileSize) * units
-            });
-        }
-    }
-    return tiles;
-}
-const normLng = (lng) => ((lng % 360) + 360) % 360;
-const normLat = (lat) => MathUtils.clamp(lat, -90, 90);
-
 const releaseConfirmationMs = 50;
 class Controls {
     setMouseMode(mode) {
@@ -29422,6 +29632,7 @@ class Controls {
         this.tweens = tweens;
         this.motion = new DragMotion();
         this.auto = new AutoRotate();
+        this.transitioning = false;
         this.tween = true;
         this.fovMax = controls.fovMax;
         this.fovMin = controls.fovMin;
@@ -29443,6 +29654,7 @@ class Controls {
             this.motion.stop();
             this.canvas.setPointerCapture(e.pointerId);
             this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
+            this.gyro.recenter();
             this.target = this.current();
             this.tweens.cancel(this);
             this.moved = this.pointers.size > 1;
@@ -29516,6 +29728,12 @@ class Controls {
             if (!this.tween)
                 this.apply(1);
         };
+        this.gyro = new Gyroscope(canvas, () => {
+            this.auto.interrupt();
+            this.motion.stop();
+            this.target = this.current();
+            this.tweens.cancel(this);
+        }, this.auto.interrupt);
         const options = { signal: this.listeners.signal };
         canvas.style.touchAction = 'none';
         canvas.style.userSelect = 'none';
@@ -29554,6 +29772,7 @@ class Controls {
         const { lat = this.lat, lng = this.lng, fov = this.fov } = view;
         if (![lat, lng, fov].every(Number.isFinite))
             throw new RangeError('View fields must be finite');
+        this.gyro.recenter();
         this.auto.interrupt();
         this.motion.stop();
         this.tweens.cancel(this);
@@ -29575,6 +29794,8 @@ class Controls {
             throw new RangeError('View fields must be finite');
         if (longitude !== 'shortest' && longitude !== 'direct')
             throw new TypeError('Unknown longitude mode');
+        if (this.gyro.active)
+            throw new Error('Disable the gyroscope before animating the camera');
         if (this.isInteracting)
             throw new Error('Cannot animate the camera during a gesture');
         const to = {
@@ -29687,6 +29908,7 @@ class Controls {
         if (this.canvas.hasPointerCapture(e.pointerId))
             this.canvas.releasePointerCapture(e.pointerId);
         this.moved = true;
+        this.gyro.recenter();
         if (this.isInteracting)
             this.rebase();
     }
@@ -29697,6 +29919,11 @@ class Controls {
             this.motion.stop();
     }
     tick(delta) {
+        if (this.transitioning)
+            return;
+        if (this.gyro.active && (this.isInteracting || this.motion.moving ||
+            this.target.lng !== this.lng || this.target.lat !== this.lat))
+            this.gyro.recenter();
         if (this.motion.moving && !this.isInteracting) {
             const view = this.motion.advance(performance.now(), this.current());
             if (view) {
@@ -29705,13 +29932,23 @@ class Controls {
             }
             return;
         }
+        if (this.gyro.active && !this.isInteracting && this.target.lng === this.lng && this.target.lat === this.lat) {
+            const view = this.gyro.advance(delta, this.position());
+            if (view) {
+                // A simultaneous wheel zoom keeps its own smoothing.
+                const fov = this.target.fov;
+                this.target = { ...view, fov: this.fov };
+                this.apply(1);
+                this.target.fov = fov;
+            }
+        }
         if (this.target.lng !== this.lng || this.target.lat !== this.lat || this.target.fov !== this.fov) {
             if (this.tween)
                 this.apply(1 - Math.exp(-9 * delta));
             return;
         }
         // Idle time excludes gestures, inertia, manual smoothing and camera tweens.
-        if (this.isInteracting || this.viewJob?.state === 'running' || this.viewJob?.state === 'paused')
+        if (this.gyro.active || this.isInteracting || this.viewJob?.state === 'running' || this.viewJob?.state === 'paused')
             return;
         const degrees = this.auto.advance(delta);
         if (degrees) {
@@ -29744,6 +29981,7 @@ class Controls {
         }
     }
     destroy() {
+        this.gyro.destroy();
         this.auto.destroy();
         this.listeners.abort();
         this.reset();
@@ -30080,12 +30318,89 @@ function viewToScreen(camera, rect, direction) {
     };
 }
 
+function finite(...values) {
+    if (!values.every(Number.isFinite))
+        throw new RangeError('Expected finite camera angles');
+}
+// Texture alignment is already represented in the local longitudes.
+function mapHeading(lng, sourceNorth, targetNorth) {
+    finite(lng, sourceNorth, targetNorth);
+    return normLng(normLng(lng) - normLng(sourceNorth) + normLng(targetNorth));
+}
+function transitionOptions(input = 'none') {
+    const { type, duration = .6, zoom = 1.25, easing = 'easeInOutCubic', center } = typeof input === 'string' ? { type: input } : input;
+    if (!['none', 'crossfade', 'walk-in', 'fly-in'].includes(type))
+        throw new TypeError('Invalid transition');
+    if (!Number.isFinite(duration) || duration < 0 || !Number.isFinite(zoom) || zoom < 1 || zoom > 2)
+        throw new RangeError('Expected nonnegative duration and zoom between 1 and 2');
+    if (center !== undefined && (!center || ![center.x, center.y].every(x => Number.isFinite(x) && x >= 0 && x <= 1)))
+        throw new RangeError('Expected normalized transition center');
+    if (typeof easing !== 'function' && !(typeof easing === 'string' && Object.prototype.hasOwnProperty.call(easings, easing)))
+        throw new TypeError('Invalid transition easing');
+    return { type, duration, zoom, easing, center: center && { ...center } };
+}
+function copyLink(input) {
+    const { navigation, transition, arrival, reverseHotspotId } = input;
+    const output = {};
+    if (navigation !== undefined) {
+        const n = typeof navigation === 'string' ? { mode: navigation } : navigation;
+        if (!n || !['default-view', 'keep-direction', 'walkthrough'].includes(n.mode) ||
+            [n.keepFov, n.keepPitch].some(flag => flag !== undefined && typeof flag !== 'boolean'))
+            throw new TypeError('Invalid navigation policy');
+        output.navigation = { ...n };
+    }
+    if (transition !== undefined)
+        output.transition = transitionOptions(transition);
+    if (arrival !== undefined) {
+        if (!arrival || typeof arrival !== 'object' || Array.isArray(arrival) ||
+            !Object.keys(arrival).length || Object.keys(arrival).some(key => !['lat', 'lng', 'fov'].includes(key)))
+            throw new TypeError('Expected a destination view');
+        finite(...Object.values(arrival));
+        output.arrival = { ...arrival };
+    }
+    if (reverseHotspotId !== undefined) {
+        if (!reverseHotspotId || typeof reverseHotspotId !== 'string')
+            throw new TypeError('Expected a reverse hotspot id');
+        output.reverseHotspotId = reverseHotspotId;
+    }
+    return output;
+}
+function resolveArrival(source, target, current, options = {}) {
+    const { navigation = 'default-view', arrival, reverseHotspotId } = copyLink(options);
+    const { mode, keepFov = true, keepPitch = true } = typeof navigation === 'string' ? { mode: navigation } : navigation;
+    const view = { lat: 0, lng: 90, fov: 70, ...target.view, ...arrival };
+    finite(view.lat, view.lng, view.fov);
+    view.lng = normLng(view.lng);
+    view.lat = normLat(view.lat);
+    // The active panorama determines the final FOV limits at commit time.
+    if (arrival)
+        return { mode: 'custom-arrival', view };
+    if (!source || mode === 'default-view')
+        return { mode: 'default-view', view };
+    const retained = (lng) => ({
+        lng, lat: keepPitch ? normLat(current.lat) : view.lat, fov: keepFov ? current.fov : view.fov
+    });
+    let fallback;
+    if (mode === 'walkthrough') {
+        const back = (target.hotspots ?? []).filter(h => h.target === source.id &&
+            (reverseHotspotId === undefined || h.id === reverseHotspotId));
+        if (back.length === 1)
+            return { mode, view: retained(normLng(back[0].lng + 180)) };
+        fallback = back.length ? 'ambiguous-backlink' : 'missing-backlink';
+    }
+    if (source.northLng !== undefined && target.northLng !== undefined) {
+        const lng = mapHeading(current.lng, source.northLng, target.northLng);
+        return { mode: 'keep-direction', view: retained(lng), ...(fallback && { fallback }) };
+    }
+    return { mode: 'default-view', view, fallback: fallback ?? 'missing-calibration' };
+}
+
 function copyPolygon(data) {
     if (!data.id || !data.label || !Array.isArray(data.vertices) || data.vertices.length < 3 ||
         !data.vertices.every(p => Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 && Number.isFinite(p.lng))) {
         throw new TypeError('Each polygon needs an id, label and at least three valid directions');
     }
-    return { ...data, vertices: data.vertices.map(p => ({ ...p })) };
+    return { ...data, ...copyLink(data), vertices: data.vertices.map(p => ({ ...p })) };
 }
 // Project unit directions, rather than interpolating longitude at the 0° seam.
 function projectPolygon(camera, vertices) {
@@ -30122,6 +30437,7 @@ class Overlay {
         this.areas = new Map();
         this.root = document.createElement('div');
         this.markers = new Map();
+        this.blocked = false;
         // Let the canvas own pointer gestures so dragging across an area still rotates.
         this.hitTest = (event) => {
             if (!this.areas.size)
@@ -30163,6 +30479,10 @@ class Overlay {
         viewer.canvas.addEventListener('panoClick', this.hitTest);
         viewer.canvas.addEventListener('viewChanged', this.draw);
     }
+    block(value) {
+        this.blocked = value;
+        this.root.style.visibility = value ? 'hidden' : '';
+    }
     add(marker) {
         validateHotspot(marker);
         if (this.markers.has(marker.id))
@@ -30173,13 +30493,15 @@ class Overlay {
         button.dataset.id = marker.id;
         button.textContent = marker.label;
         button.style.cssText = 'position:absolute;transform:translate(-50%,-50%);pointer-events:auto;touch-action:manipulation';
-        const item = { data: { ...marker }, button };
+        const item = { data: { ...marker, ...copyLink(marker) }, button };
         button.addEventListener('click', () => {
+            if (this.blocked || this.markers.get(item.data.id) !== item)
+                return;
             const { id, target } = item.data;
             const detail = { id, target, sceneId: this.viewer.getSceneId() };
             const navigate = this.viewer.canvas.dispatchEvent(new CustomEvent('hotspotClick', { detail, cancelable: true }));
             if (navigate && target && this.markers.get(id) === item)
-                this.viewer.goToScene(target);
+                this.viewer.goToScene(target, item.data);
         });
         this.markers.set(marker.id, item);
         this.root.append(button);
@@ -30191,7 +30513,7 @@ class Overlay {
             throw new Error('Unknown hotspot: ' + id);
         const data = { ...item.data, ...changes, id };
         validateHotspot(data);
-        item.data = data;
+        item.data = { ...data, ...copyLink(data) };
         if (item.button.textContent !== data.label)
             item.button.textContent = data.label;
         this.draw();
@@ -30248,11 +30570,13 @@ class Overlay {
         this.viewer.cancelAnimations(item.shape);
     }
     activate(item) {
+        if (this.blocked || this.areas.get(item.data.id) !== item)
+            return;
         const { id, target } = item.data;
         const detail = { id, target, sceneId: this.viewer.getSceneId() };
         const navigate = this.viewer.canvas.dispatchEvent(new CustomEvent('polygonClick', { detail, cancelable: true }));
         if (navigate && target && this.areas.get(id) === item)
-            this.viewer.goToScene(target);
+            this.viewer.goToScene(target, item.data);
     }
     drawArea(item) {
         item.points = projectPolygon(this.viewer.camera.get(), item.data.vertices);
@@ -30286,13 +30610,15 @@ function sceneMap(scenes) {
             throw new TypeError('Expected a sphere or multires source');
         if (!Object.values(scene.view ?? {}).every(Number.isFinite))
             throw new TypeError('Scene view must contain finite numbers');
+        if (scene.northLng !== undefined && !Number.isFinite(scene.northLng))
+            throw new TypeError('northLng must be finite');
         const ids = new Set();
         const hotspots = (scene.hotspots ?? []).map(marker => {
             validateHotspot(marker);
             if (ids.has(marker.id))
                 throw new Error('Duplicate hotspot id: ' + marker.id);
             ids.add(marker.id);
-            return { ...marker };
+            return { ...marker, ...copyLink(marker) };
         });
         const polygons = (scene.polygons ?? []).map(copyPolygon);
         if (new Set(polygons.map(p => p.id)).size !== polygons.length)
@@ -30307,6 +30633,92 @@ function sceneMap(scenes) {
     return map;
 }
 
+// Keep just one outgoing frame, at most 1 MP, regardless of devicePixelRatio.
+// WebGL has a transient drawing buffer, so copy in the same task as render().
+function capture(canvas, render, options) {
+    if (options.type === 'none' || !options.duration || !canvas.width || !canvas.height ||
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+        return;
+    const frame = document.createElement('canvas');
+    try {
+        const scale = Math.min(1, 1024 / Math.sqrt(canvas.width * canvas.height), 2048 / Math.max(canvas.width, canvas.height));
+        frame.width = Math.max(1, Math.floor(canvas.width * scale));
+        frame.height = Math.max(1, Math.floor(canvas.height * scale));
+        const ctx = frame.getContext('2d');
+        if (!ctx || ctx.isContextLost?.())
+            return;
+        render();
+        ctx.drawImage(canvas, 0, 0, frame.width, frame.height);
+        if (ctx.isContextLost?.())
+            return;
+        return frame;
+    }
+    catch {
+        // A missing canvas allocation or an unavailable drawing buffer is recoverable.
+        frame.width = frame.height = 0;
+        return;
+    }
+}
+class SceneTransition {
+    get active() { return this.running; }
+    constructor(canvas, block) {
+        this.canvas = canvas;
+        this.block = block;
+        this.timeline = new Tweens();
+        this.listeners = new AbortController();
+        this.running = false;
+        this.cancel = () => { this.timeline.cancel(); };
+        const options = { signal: this.listeners.signal };
+        for (const event of ['pointerdown', 'wheel', 'webglcontextlost'])
+            canvas.addEventListener(event, this.cancel, options);
+        document.addEventListener('visibilitychange', this.cancel, options);
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change', this.cancel, options);
+    }
+    start(frame, options, requestId) {
+        const { duration, easing, zoom, center = { x: .5, y: .5 } } = options;
+        const type = options.type === 'fly-in' && !window.CSS?.supports('mask-image', 'radial-gradient(transparent, black)')
+            ? 'crossfade' : options.type;
+        const origin = center.x * 100 + '% ' + center.y * 100 + '%';
+        const clip = document.createElement('div');
+        clip.className = 'avansel-transition';
+        clip.setAttribute('aria-hidden', 'true');
+        clip.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none';
+        frame.style.cssText = 'display:block;width:100%;height:100%;transform-origin:' + origin;
+        clip.append(frame);
+        this.canvas.after(clip);
+        this.running = true;
+        this.block(true);
+        const emit = (name) => this.canvas.dispatchEvent(new CustomEvent(name, { detail: { type, requestId } }));
+        const finish = (name) => {
+            clip.remove();
+            frame.width = frame.height = 0;
+            this.running = false;
+            this.block(false);
+            emit(name);
+        };
+        this.timeline.start(this, 'transition', {
+            from: 0, to: 1, duration, easing,
+            update: fraction => {
+                const t = Math.max(0, Math.min(1, fraction));
+                if (type !== 'crossfade')
+                    frame.style.transform = 'scale(' + (1 + (zoom - 1) * t) + ')';
+                if (type === 'fly-in') {
+                    const edge = 116 * t;
+                    clip.style.maskImage = 'radial-gradient(circle farthest-corner at ' + origin +
+                        ',transparent ' + (edge - 16) + '%,black ' + edge + '%)';
+                }
+                else
+                    frame.style.opacity = String(1 - t);
+            },
+            onComplete: () => finish('transitionEnd'),
+            onCancel: () => finish('transitionCancel')
+        });
+        emit('transitionStart');
+    }
+    tick(delta) { this.timeline.tick(delta); }
+    destroy() { this.listeners.abort(); this.cancel(); }
+}
+
 class Avansel {
     constructor(container) {
         this.container = container;
@@ -30316,6 +30728,7 @@ class Avansel {
         this.sequence = 0;
         this.catalog = new Map();
         this.sceneId = null;
+        this.defaults = {};
         this.updateLimits = () => {
             if (this.pano)
                 this.controls.fovMin = this.pano.minFov();
@@ -30330,17 +30743,26 @@ class Avansel {
         this.controls = new Controls(this.camera, this.canvas, this.tweens);
         this.loop.updatable.push(this.controls, this.tweens);
         this.overlay = new Overlay(this);
+        this.transition = new SceneTransition(this.canvas, active => {
+            this.overlay.block(active);
+            this.controls.transitioning = active;
+            this.controls.gyro.recenter();
+        });
+        this.loop.updatable.push(this.transition);
         this.canvas.addEventListener('viewChanged', this.updateLimits);
         this.render();
     }
     // Stage a replacement without hiding the last good panorama.
-    load(make, scene, catalog = this.catalog) {
+    load(make, scene, catalog = this.catalog, visit) {
         if (this.destroyed)
             throw new Error('Viewer has been destroyed');
+        const requestId = ++this.sequence;
+        this.transition.cancel();
+        if (this.sequence !== requestId || this.destroyed)
+            return this;
         this.pending?.dispose();
         this.pending = undefined;
-        this.lastRequest = () => this.load(make, scene, catalog);
-        const requestId = ++this.sequence;
+        this.lastRequest = () => this.load(make, scene, catalog, visit);
         this.controls.auto.loading();
         const next = make({
             ready: () => {
@@ -30353,6 +30775,8 @@ class Avansel {
                         return;
                     this.overlay.clear();
                 }
+                const frame = this.pano && visit && !this.loop.suspended &&
+                    !this.renderer.get().getContext().isContextLost() && capture(this.canvas, () => this.render(), visit.effect);
                 this.pano?.dispose();
                 this.controls.stopDrag();
                 this.pano = next;
@@ -30360,25 +30784,35 @@ class Avansel {
                 this.scene.add(next.get());
                 this.updateLimits();
                 this.catalog = catalog;
+                this.controls.gyro.recenter();
                 this.sceneId = scene?.id ?? null;
                 if (!scene && this.controls.fov < this.controls.fovMin) {
                     this.controls.setView({ fov: this.controls.fovMin });
                 }
                 if (scene) {
-                    this.controls.setView({ lat: 0, lng: 90, fov: 70, ...scene.view });
+                    this.defaults = visit.defaults;
+                    this.controls.setView(visit.arrival.view);
+                    if (requestId !== this.sequence || this.destroyed)
+                        return;
                     for (const area of scene.polygons)
                         this.overlay.addPolygon(area);
                     for (const marker of scene.hotspots)
                         this.overlay.add(marker);
                 }
                 this.render();
+                if (frame && !this.loop.suspended)
+                    this.transition.start(frame, visit.effect, requestId);
+                if (requestId !== this.sequence || this.destroyed)
+                    return;
                 if (scene || previous)
                     this.canvas.dispatchEvent(new CustomEvent('sceneChanged', {
-                        detail: { previous, id: this.sceneId, requestId }
+                        detail: { previous, id: this.sceneId, requestId, mode: visit?.arrival.mode, fallback: visit?.arrival.fallback }
                     }));
                 if (requestId !== this.sequence || this.destroyed)
                     return;
                 this.controls.auto.loaded();
+                if (this.controls.gyro.active)
+                    this.controls.auto.interrupt();
                 this.canvas.dispatchEvent(new CustomEvent('panoLoad', { detail: { requestId, sceneId: scene?.id ?? null } }));
             },
             error: (url, fatal) => {
@@ -30405,18 +30839,37 @@ class Avansel {
         this.lastRequest();
         return this;
     }
-    setScenes(scenes, start = scenes[0]?.id) {
-        return this.openScene(start, sceneMap(scenes));
+    setScenes(scenes, start = scenes[0]?.id, defaults = {}) {
+        if (typeof start !== 'string') {
+            defaults = start;
+            start = scenes[0]?.id;
+        }
+        return this.openScene(start, sceneMap(scenes), copyLink(defaults), {});
     }
-    goToScene(id) { return this.openScene(id, this.catalog); }
+    goToScene(id, options = {}) {
+        return this.openScene(id, this.catalog, this.defaults, options);
+    }
     getSceneId() { return this.sceneId; }
-    openScene(id, catalog) {
+    openScene(id, catalog, defaults, options) {
         const scene = catalog.get(id);
         if (!scene)
             throw new Error('Unknown scene: ' + id);
+        // Capture intent now. Loading, retries or a later drag must not change arrival.
+        const source = catalog === this.catalog ? catalog.get(this.sceneId) ?? null : null;
+        const policy = { ...defaults, ...copyLink(options) };
+        const arrival = resolveArrival(source, scene, this.getView(), policy);
+        const effect = transitionOptions(policy.transition);
+        if (!source)
+            effect.type = 'none';
+        if (!effect.center && 'lng' in options && 'lat' in options) {
+            const point = this.viewToScreen(options);
+            const rect = this.canvas.getBoundingClientRect();
+            if (point.visible)
+                effect.center = { x: (point.x - rect.left) / rect.width, y: (point.y - rect.top) / rect.height };
+        }
         return this.load(hooks => scene.type === 'sphere'
             ? new Sphere(scene.source, this.controls, hooks, scene.options ?? {})
-            : new Multires(scene.levels, scene.source, this.controls, hooks), scene, catalog);
+            : new Multires(scene.levels, scene.source, this.controls, hooks), scene, catalog, { defaults, arrival, effect });
     }
     addHotspot(marker) {
         if (marker.target && !this.catalog.has(marker.target))
@@ -30446,6 +30899,7 @@ class Avansel {
     removePolygon(id) { this.overlay.removePolygon(id); return this; }
     getView() { return this.controls.position(); }
     setView(view, smooth = false) {
+        this.transition.cancel();
         this.controls.setView(view, smooth);
         if (!smooth)
             this.render();
@@ -30454,6 +30908,7 @@ class Avansel {
     animateView(view, options) {
         if (this.destroyed)
             throw new Error('Viewer has been destroyed');
+        this.transition.cancel();
         return this.controls.animateView(view, options, () => this.render());
     }
     animate(target, channel, options) {
@@ -30492,7 +30947,15 @@ class Avansel {
     stopAutoRotate() { this.controls.auto.stop(); return this; }
     pauseAutoRotate() { this.controls.auto.pause(); return this; }
     resumeAutoRotate() { this.controls.auto.resume(); return this; }
-    getAutoRotate() { return this.controls.auto.status(this.loop.suspended); }
+    getAutoRotate() {
+        return this.controls.auto.status(this.loop.suspended || this.controls.gyro.active || this.transition.active);
+    }
+    enableGyroscope(options) {
+        return this.controls.gyro.enable(options);
+    }
+    disableGyroscope() { this.controls.gyro.disable(); return this; }
+    recenterGyroscope() { this.controls.gyro.recenter(); return this; }
+    getGyroscopeState() { return this.controls.gyro.status(); }
     withTween(enabled) {
         this.controls.setTween(enabled);
         return this;
@@ -30505,11 +30968,14 @@ class Avansel {
         if (this.destroyed)
             throw new Error('Viewer has been destroyed');
         this.loop.start();
+        this.controls.gyro.suspend(false);
         return this;
     }
     stop() {
         this.controls.stopDrag();
+        this.controls.gyro.suspend(true);
         this.loop.stop();
+        this.transition.cancel();
         this.tweens.cancel();
     }
     destroy() {
@@ -30519,6 +30985,7 @@ class Avansel {
         this.lastRequest = undefined;
         this.stop();
         this.canvas.removeEventListener('viewChanged', this.updateLimits);
+        this.transition.destroy();
         this.resizer.destroy();
         this.controls.destroy();
         this.overlay.destroy();
@@ -30531,5 +30998,5 @@ class Avansel {
     }
 }
 
-export { Avansel, Tweens, easings };
+export { Avansel, Tweens, easings, mapHeading, resolveArrival };
 //# sourceMappingURL=avansel.js.map

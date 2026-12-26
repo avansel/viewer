@@ -23,3 +23,17 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
       - run: npm pack --dry-run --ignore-scripts
+
+  edge:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:browser
+        env:
+          AVANSEL_BROWSER: msedge

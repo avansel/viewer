@@ -1,0 +1,160 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { Gyroscope, RelativeOrientation } from './Gyroscope'
+import { Tweens } from './Tweens'
+import Camera from '../components/Camera'
+import Controls from './Controls'
+
+const start = {lng:358,lat:12}
+const read = (alpha:number,beta=90,gamma=0) => ({alpha,beta,gamma})
+const send = (alpha:number,beta=90,gamma=0) => window.dispatchEvent(Object.assign(new Event('deviceorientation'),read(alpha,beta,gamma)))
+let canvas: HTMLCanvasElement
+let gyro: Gyroscope
+let controls: Controls
+const claim = vi.fn()
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window',Object.assign(new EventTarget(),{isSecureContext:true, DeviceOrientationEvent:class {}}))
+  vi.stubGlobal('document',Object.assign(new EventTarget(),{hidden:false}))
+  canvas = Object.assign(new EventTarget(),{style:{},clientWidth:400,clientHeight:300}) as HTMLCanvasElement
+  claim.mockClear()
+  gyro = new Gyroscope(canvas,claim)
+})
+afterEach(() => {
+  controls?.destroy()
+  gyro.destroy()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+it.each([0,90,270])('follows yaw and vertical tilt through the seam at %s degrees', angle => {
+  const tracker = new RelativeOrientation()
+  // Same physical viewing direction with the device rolled around the screen normal.
+  const pose = (yaw:number,pitch:number) => angle === 0 ? read(yaw,90+pitch) :
+    angle === 90 ? read(yaw+90,180,-90+pitch) : read(yaw-90,180,90-pitch)
+  tracker.sample(pose(1,0),angle)
+  expect(tracker.advance(.1,0,start)).toBeUndefined()
+  tracker.sample(pose(356,10),angle)
+  const result = tracker.advance(.1,0,start)
+  expect(result.lng).toBeCloseTo(3)
+  expect(result.lat).toBeCloseTo(22)
+  tracker.sample(read(110),angle+90)
+  expect(tracker.advance(.1,0,result)).toBeUndefined()
+})
+it('keeps the horizon stable near the pole and clamps pitch',()=>{
+  const t = new RelativeOrientation()
+  t.sample(read(0,177),0)
+  t.advance(.1,0,start)
+  t.sample(read(180,179),0)
+  expect(t.advance(.1,0,{lng:48,lat:89})).toEqual({lng:48,lat:90})
+})
+it('filters using time rather than the event or frame count',()=>{
+  const run = (fps:number) => {
+    const t = new RelativeOrientation()
+    t.sample(read(0),0)
+    t.advance(0,.2,start)
+    t.sample(read(30),0)
+    let view = start
+    for (let i=0;i<fps;i++) view = t.advance(1/fps,.2,view) ?? view
+    return view.lng
+  }
+  expect(run(30)).toBeCloseTo(run(144),6)
+  expect(run(30)).toBeCloseTo(358-30*(1-Math.exp(-5)),5)
+})
+it('handles unsupported, insecure, restricted and invalid settings without claiming input',async()=>{
+  expect(()=>gyro.enable({smoothing:-1})).toThrow()
+  expect(()=>gyro.enable({timeout:Infinity})).toThrow()
+  Object.assign(window,{isSecureContext:false})
+  expect(await gyro.enable()).toBe('unsupported')
+  Object.assign(window,{isSecureContext:true})
+  Object.assign(document,{featurePolicy:{allowsFeature:()=>false}})
+  expect(await gyro.enable()).toBe('unsupported')
+  expect(claim).not.toHaveBeenCalled()
+})
+it.each(['denied','throw','reject'])('handles permission failure %s', async how => {
+  const requestPermission = vi.fn(()=>{
+    if (how==='throw') throw Error()
+    return how==='reject' ? Promise.reject(Error()) : Promise.resolve(how)
+  })
+  Object.assign(window.DeviceOrientationEvent,{requestPermission})
+  expect(gyro.status()).toBe('permission-required')
+  const pending = gyro.enable()
+  expect(requestPermission).toHaveBeenCalledOnce()
+  expect(await pending).toBe('denied')
+  send(40)
+  expect(claim).not.toHaveBeenCalled()
+})
+it('ignores a late permission grant and never processes a sample after destroy',async()=>{
+  let grant:(status:string)=>void
+  Object.assign(window.DeviceOrientationEvent,{requestPermission:()=>new Promise(resolve=>{grant=resolve})})
+  const result = gyro.enable()
+  expect(gyro.status()).toBe('requesting')
+  gyro.destroy()
+  grant('granted')
+  expect(await result).toBe('disabled')
+  send(30)
+  expect(claim).not.toHaveBeenCalled()
+})
+it('expires missing, null, invalid and stale readings then accepts a new opt-in',async()=>{
+  const p = gyro.enable({timeout:.5})
+  send(null)
+  send(NaN)
+  send(1,Infinity)
+  vi.advanceTimersByTime(501)
+  expect(await p).toBe('error')
+  const again = gyro.enable()
+  send(40)
+  expect(await again).toBe('active')
+  vi.advanceTimersByTime(10001)
+  expect(gyro.status()).toBe('error')
+  expect(claim).toHaveBeenCalledOnce()
+})
+it('suspends independently when hidden or stopped, rebasing on return',async()=>{
+  const second = new Gyroscope(canvas,vi.fn())
+  const pending = gyro.enable()
+  second.enable()
+  send(3)
+  expect(await pending).toBe('active')
+  second.suspend(true)
+  expect(gyro.active).toBe(true)
+  expect(second.status()).toBe('paused')
+  gyro.advance(.1,start)
+  Object.assign(document,{hidden:true})
+  document.dispatchEvent(new Event('visibilitychange'))
+  send(22)
+  vi.advanceTimersByTime(11000)
+  expect(gyro.status()).toBe('paused')
+  Object.assign(document,{hidden:false})
+  document.dispatchEvent(new Event('visibilitychange'))
+  send(80)
+  expect(gyro.advance(.1,start)).toBeUndefined()
+  expect(second.status()).toBe('paused')
+  second.destroy()
+  gyro.disable()
+  expect(vi.getTimerCount()).toBe(0)
+})
+it('arbitrates camera animations, setView, recentering and automatic rotation',async()=>{
+  controls = new Controls(new Camera(canvas),canvas,new Tweens())
+  controls.auto.set({enabled:true,delay:0,accelerationDuration:0,resumeDelay:.5})
+  controls.auto.loaded()
+  const animation = controls.animateView({lng:3},{duration:1},()=>{})
+  const result = controls.gyro.enable({smoothing:0})
+  send(15)
+  expect(await result).toBe('active')
+  expect(animation.state).toBe('cancelled')
+  controls.tick(.1)
+  expect(controls.lng).toBe(90)
+  send(5)
+  controls.tick(.1)
+  expect(controls.lng).toBeCloseTo(100)
+  expect(()=>controls.animateView({lng:30},{duration:1},()=>{})).toThrow('gyroscope')
+  controls.gyro.recenter()
+  send(70)
+  controls.tick(1)
+  expect(controls.lng).toBeCloseTo(100)
+  controls.setView({lng:72})
+  send(0)
+  controls.tick(1)
+  expect(controls.lng).toBe(72)
+  controls.gyro.disable()
+  controls.tick(1)
+  expect(controls.lng).toBeCloseTo(73.5)
+})
