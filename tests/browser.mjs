@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { resolve } from 'node:path'
 import { chromium, firefox, webkit } from 'playwright'
+import { autoRotate } from './auto-rotate.mjs'
 import { animations } from './animation.mjs'
 
 for (const engine of [chromium, firefox, webkit]) {
@@ -93,6 +94,13 @@ for (const engine of [chromium, firefox, webkit]) {
       assert(await p.evaluate(()=>v.getView().fov)<fov)
       assert.equal(await p.evaluate(()=>count.panoClick),2)
       assert.equal(await p.evaluate(()=>pinch.state),'cancelled')
+      await p.evaluate(()=>{ v.setAutoRotate({enabled:true,delay:0,accelerationDuration:0,resumeAfterInteraction:false}) })
+      await until(()=>v.getAutoRotate().running)
+      await touch('touchStart',[140,240])
+      await touch('touchMove',[100,280])
+      await until(()=>v.getAutoRotate().state==='paused')
+      await touch('touchEnd',[])
+      await p.evaluate(()=>{ v.setAutoRotate(false) })
       await session.detach()
     }
     const before=await p.evaluate(()=>{v.withTween(true);return v.controls.position()})
@@ -227,6 +235,8 @@ for (const engine of [chromium, firefox, webkit]) {
     await until(()=>v.getSceneId()==='two')
     assert.equal(await p.locator('.avansel-polygon').count(),0)
     assert.equal(await p.evaluate(()=>count.polygonClick),2)
+    await autoRotate(p)
+    console.log(engine.name(), 'automatic rotation, interruptions, scene change and reduced motion passed')
     assert.deepEqual(await p.evaluate(()=>{
       const active = v.animateView({lng:45},{duration:1})
       const pending = v.animate(host,'progress',{from:0,to:1,delay:1,duration:1,update:()=>{}})
@@ -250,11 +260,18 @@ for (const engine of [chromium, firefox, webkit]) {
     for (const [width,height] of [[390,844],[844,390]]) {
       await touch.setViewportSize({width,height})
       await touch.waitForFunction(w=>v.canvas.clientWidth===w,width)
+      await touch.evaluate(() => {
+        v.setAutoRotate({enabled:true,delay:0,accelerationDuration:0,resumeAfterInteraction:false,allowReducedMotion:true})
+          .sphere('data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="green"/></svg>'))
+      })
+      await touch.waitForFunction(()=>v.getAutoRotate().running)
+      await touch.touchscreen.tap(120,110)
+      await touch.waitForFunction(()=>v.getAutoRotate().state==='paused')
       await touch.evaluate(()=>{window.motion=v.animateView({lng:150},{duration:5})})
       await touch.touchscreen.tap(120,110)
       await touch.waitForFunction(()=>motion.state==='cancelled')
     }
-    assert.equal(await touch.evaluate(()=>{v.destroy();return taps}),2)
+    assert.equal(await touch.evaluate(()=>{v.destroy();return taps}),4)
     assert.deepEqual(errors,[])
     console.log(engine.name(),'passed',memory)
   } finally {await browser.close()}

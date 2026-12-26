@@ -19,6 +19,33 @@ export type Easing = (progress: number) => number
 export type EasingName = 'linear' | `ease${'In' | 'Out' | 'InOut'}${'Quad' | 'Cubic' | 'Sine' | 'Expo'}`
 export const easings: Readonly<Record<EasingName, Easing>>
 
+export type AutoRotateState = 'disabled' | 'waiting' | 'accelerating' | 'rotating' | 'decelerating' | 'paused'
+/** Partial updates. Times are visible seconds. Automatic motion is off by default. */
+export interface AutoRotateOptions {
+  enabled?: boolean
+  delay?: number
+  /** Nonnegative degrees per second, default 3. */
+  speed?: number
+  direction?: 'left' | 'right'
+  accelerationDuration?: number
+  accelerationEasing?: EasingName | Easing
+  resumeAfterInteraction?: boolean
+  resumeDelay?: number
+  decelerationDuration?: number
+  decelerationEasing?: EasingName | Easing
+  /** Set only after the visitor opts into motion. */
+  allowReducedMotion?: boolean
+}
+export interface AutoRotateStatus {
+  enabled: boolean
+  running: boolean
+  state: AutoRotateState
+  /** Signed degrees per second, positive to the right. */
+  velocity: number
+  remainingDelay: number
+  reducedMotion: boolean
+}
+
 export type TweenState = 'running' | 'paused' | 'completed' | 'cancelled'
 export interface TweenHandle {
   readonly state: TweenState
@@ -65,6 +92,13 @@ export class Avansel {
   multires(levels: Level[], source: TileSource): this
   /** Use 0.3.2 drag smoothing or the default direct drag with release inertia. */
   setMouseMode(mode: MouseMode): this
+  /** Pass true to enable defaults, false to brake or an object to patch settings. */
+  setAutoRotate(options: boolean | AutoRotateOptions): this
+  startAutoRotate(): this
+  stopAutoRotate(): this
+  pauseAutoRotate(): this
+  resumeAutoRotate(): this
+  getAutoRotate(): AutoRotateStatus
   withTween(enabled: boolean): this
   getView(): CameraPosition
   setView(view: Partial<CameraPosition>, smooth?: boolean): this

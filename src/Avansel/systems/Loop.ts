@@ -8,6 +8,7 @@ export default class Loop {
   private renderer: WebGLRenderer
   private last?: number
   private running = false
+  get suspended() { return !this.running || document.hidden }
   private inFrame = false
 
   constructor(private camera: Camera, private scene: Scene, renderer: Renderer) {

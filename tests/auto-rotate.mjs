@@ -1,0 +1,93 @@
+import { strict as assert } from 'node:assert'
+
+export async function autoRotate(page) {
+  const until = fn => page.waitForFunction(fn, null, {timeout:8000})
+  const status = () => page.evaluate(() => v.getAutoRotate())
+  const moving = () => until(() => v.getAutoRotate().state === 'rotating')
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  await page.evaluate(() => {
+    window.autoMoves = []
+    window.loaded = 0
+    v.canvas.addEventListener('cameraMove', e => autoMoves.push(e.detail.lng))
+    v.canvas.addEventListener('panoLoad', () => loaded++)
+    v.withTween(true).setAutoRotate({enabled:true, delay:.35, speed:14, accelerationDuration:.2,
+      resumeAfterInteraction:true, resumeDelay:.18, decelerationDuration:.15}).setScenes([
+      {id:'first',type:'sphere',source:first,view:{lng:359,lat:3,fov:69},
+        hotspots:[{id:'next',label:'Next',lat:3,lng:359,target:'second'}]},
+      {id:'second',type:'multires',levels:fx.levels(3),source:fx.tiles,view:{lng:125}},
+      {id:'missing',type:'sphere',source:'/missing-auto.jpg'}
+    ])
+  })
+  await until(() => loaded === 1)
+  assert.equal((await status()).state,'waiting')
+  const pin = page.getByRole('button',{name:'Next'})
+  const start = await pin.boundingBox()
+  await moving()
+  await until(() => v.getView().lng < 30)
+  const view = await page.evaluate(() => v.getView())
+  assert.equal(view.lat,3)
+  assert.equal(view.fov,69)
+  assert((await pin.boundingBox()).x < start.x)
+  await page.mouse.move(62,168)
+  await page.mouse.down()
+  const held = await page.evaluate(() => v.getView())
+  await page.waitForTimeout(320)
+  assert.deepEqual(await page.evaluate(() => v.getView()),held)
+  assert.equal((await status()).velocity,0)
+  await page.mouse.move(91,168,{steps:5})
+  await page.mouse.up()
+  await moving()
+  await page.mouse.wheel(0,-90)
+  await until(() => !v.getAutoRotate().running && v.getView().fov < 69)
+  await moving()
+  await page.evaluate(() => {
+    v.setAutoRotate({resumeAfterInteraction:false})
+    window.manual = v.animateView({lng:359},{duration:.3})
+  })
+  await until(() => manual.state === 'completed')
+  assert.equal((await status()).state,'paused')
+  await page.waitForTimeout(280)
+  assert.equal((await status()).state,'paused')
+  await page.evaluate(() => v.resumeAutoRotate().setAutoRotate({resumeAfterInteraction:true}))
+  await moving()
+  // Activate a moving marker using the keyboard.
+  await pin.focus()
+  await page.keyboard.press('Enter')
+  await until(() => v.getSceneId() === 'second')
+  assert.equal((await status()).state,'waiting')
+  await moving()
+  const count = await page.evaluate(() => autoMoves.length)
+  await page.waitForFunction(n => autoMoves.length > n + 3,count)
+  assert.equal((await status()).state,'rotating')
+  await page.evaluate(() => v.pauseAutoRotate())
+  const still = await page.evaluate(() => v.getView())
+  await page.waitForTimeout(200)
+  assert.deepEqual(await page.evaluate(() => v.getView()),still)
+  await page.evaluate(() => { v.resumeAutoRotate().stop() })
+  assert.equal((await status()).state,'paused')
+  await page.evaluate(() => v.start())
+  await moving()
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await until(() => v.getAutoRotate().state === 'paused')
+  await page.evaluate(() => v.setAutoRotate({allowReducedMotion:true}).startAutoRotate())
+  await moving()
+  await page.evaluate(() => {
+    window.failed = false
+    v.canvas.addEventListener('panoError',e => {if (e.detail.fatal) failed = true})
+    v.goToScene('missing')
+  })
+  await until(() => failed)
+  const failedView = await page.evaluate(() => v.getView())
+  await page.waitForTimeout(550)
+  assert.deepEqual(await page.evaluate(() => v.getView()),failedView)
+  assert.equal((await status()).state,'paused')
+  await page.evaluate(() => v.goToScene('first'))
+  await moving()
+  await page.evaluate(() => v.stopAutoRotate())
+  await until(() => v.getAutoRotate().state === 'disabled')
+  await page.evaluate(() => v.setView({lng:9}))
+  await page.waitForTimeout(260)
+  assert.equal((await status()).enabled,false)
+  await page.evaluate(() => v.startAutoRotate())
+  await moving()
+}

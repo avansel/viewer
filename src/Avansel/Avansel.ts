@@ -12,7 +12,7 @@ import Overlay from './components/hotspot/Overlay'
 import { sceneMap } from './components/tour'
 import type { SceneSpec, Hotspot, Polygon, CameraPosition, Direction, SphereOptions, Level, LoadHooks, TileSource } from './Types'
 import { Tweens } from './systems/Tweens'
-import type { MouseMode, TweenOptions, TweenValue, ViewAnimationOptions } from '../../index'
+import type { AutoRotateOptions, MouseMode, TweenOptions, TweenValue, ViewAnimationOptions } from '../../index'
 
 export { Tweens }
 export { easings } from './systems/easings'
@@ -60,6 +60,7 @@ export class Avansel {
     this.pending = undefined
     this.lastRequest = () => this.load(make, scene, catalog)
     const requestId = ++this.sequence
+    this.controls.auto.loading()
     const next = make({
       ready: () => {
         if (next !== this.pending) return
@@ -89,10 +90,13 @@ export class Avansel {
         if (scene || previous) this.canvas.dispatchEvent(new CustomEvent('sceneChanged', {
           detail: {previous, id:this.sceneId, requestId}
         }))
+        if (requestId !== this.sequence || this.destroyed) return
+        this.controls.auto.loaded()
         this.canvas.dispatchEvent(new CustomEvent('panoLoad', {detail:{ requestId, sceneId:scene?.id ?? null }}))
       },
       error: (url, fatal) => {
         if (fatal && next === this.pending) {
+          this.controls.auto.failed()
           next.dispose()
           this.pending = undefined
         }
@@ -200,6 +204,17 @@ export class Avansel {
     this.controls.setMouseMode(mode)
     return this
   }
+
+  setAutoRotate(options: boolean | AutoRotateOptions) {
+    this.controls.auto.set(options)
+    return this
+  }
+
+  startAutoRotate() { this.controls.auto.start(); return this }
+  stopAutoRotate() { this.controls.auto.stop(); return this }
+  pauseAutoRotate() { this.controls.auto.pause(); return this }
+  resumeAutoRotate() { this.controls.auto.resume(); return this }
+  getAutoRotate() { return this.controls.auto.status(this.loop.suspended) }
 
   withTween(enabled: boolean) {
     this.controls.setTween(enabled)
