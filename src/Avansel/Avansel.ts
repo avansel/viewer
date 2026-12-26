@@ -60,6 +60,7 @@ export class Avansel {
         const previous = this.sceneId
         if (this.pano || scene) this.overlay.clear()
         this.pano?.dispose()
+        this.controls.stopDrag()
         this.pano = next
         this.pending = undefined
         this.scene.add(next.get())
@@ -184,7 +185,10 @@ export class Avansel {
     return this
   }
 
-  stop() { this.loop.stop() }
+  stop() {
+    this.controls.stopDrag()
+    this.loop.stop()
+  }
 
   destroy() {
     if (this.destroyed) return
