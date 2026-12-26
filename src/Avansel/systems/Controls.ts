@@ -3,6 +3,8 @@ import { MathUtils } from 'three'
 import Camera from '../components/Camera'
 import { normLng, normLat } from '../components/utils'
 import { controls } from '../config.json'
+import type { MouseMode, ViewAnimationOptions, TweenHandle } from '../../../index'
+import type { Tweens } from './Tweens'
 import type { CameraPosition } from '../Types'
 
 type Point = { x: number, y: number }
@@ -11,9 +13,20 @@ const releaseConfirmationMs = 50
 export default class Controls {
   readonly motion = new DragMotion()
 
+  setMouseMode(mode: MouseMode) {
+    if (mode !== 'classic' && mode !== 'inertia') throw new TypeError('Expected "classic" or "inertia"')
+    const direct = mode === 'inertia'
+    if (direct !== this.motion.config.direct) this.setDrag({...this.motion.config, direct})
+  }
+
   setDrag(settings: DragSettings) {
-    if (settings.direct !== this.motion.config.direct || this.isInteracting) this.reset()
-    else if (settings.decayMs <= 0) this.motion.stop()
+    if ([...this.pointers.values()].some(p => p.pointerType === 'mouse')) this.reset()
+    else if (settings.direct !== this.motion.config.direct) {
+      this.motion.stop()
+      // Drop residual classic panning without interrupting zoom, touch or explicit tweens.
+      this.target.lng = this.lng
+      this.target.lat = this.lat
+    } else if (settings.decayMs <= 0) this.motion.stop()
     this.motion.config = {...settings}
   }
 
@@ -32,7 +45,7 @@ export default class Controls {
   private moved = false
   private listeners = new AbortController()
 
-  constructor(public camera: Camera, public canvas: HTMLCanvasElement) {
+  constructor(public camera: Camera, public canvas: HTMLCanvasElement, private tweens: Tweens) {
     const options = { signal: this.listeners.signal }
     canvas.style.touchAction = 'none'
     canvas.style.userSelect = 'none'
@@ -62,9 +75,10 @@ export default class Controls {
   }
 
   setView(view: Partial<CameraPosition>, smooth = false) {
-    this.motion.stop()
     const {lat = this.lat, lng = this.lng, fov = this.fov} = view
     if (![lat,lng,fov].every(Number.isFinite)) throw new RangeError('View fields must be finite')
+    this.motion.stop()
+    this.tweens.cancel(this)
     this.target = {
       lat: normLat(lat),
       lng: this.lng + normLng(lng - this.lng + 180) - 180,
@@ -72,6 +86,42 @@ export default class Controls {
     }
     if (!smooth || !this.tween) this.apply(1)
     if (this.isInteracting) this.rebase()
+  }
+
+  animateView(view: Partial<CameraPosition>, options: ViewAnimationOptions, render: () => void): TweenHandle {
+    const from = this.position()
+    const {lat = from.lat, lng = from.lng, fov = from.fov} = view
+    const {longitude = 'shortest', duration, delay, easing, onComplete, onCancel} = options
+    if (![lat, lng, fov].every(Number.isFinite)) throw new RangeError('View fields must be finite')
+    if (longitude !== 'shortest' && longitude !== 'direct') throw new TypeError('Unknown longitude mode')
+    if (this.isInteracting) throw new Error('Cannot animate the camera during a gesture')
+    const to = {
+      lat: normLat(lat),
+      lng: longitude === 'direct' ? lng : from.lng + normLng(lng - from.lng + 180) - 180,
+      fov: MathUtils.clamp(fov, this.fovMin, this.fovMax)
+    }
+    const handle = this.tweens.start(this, 'view', {
+      from, to, duration, delay, easing, onComplete, onCancel,
+      update: frame => {
+        // Zero-duration jobs may complete before start() returns.
+        if (!duration && !delay) this.motion.stop()
+        // Keep the manual target synchronized, including after a resize or interruption.
+        this.target = {
+          lat: normLat(frame.lat),
+          // Use the requested endpoint to avoid rounding drift from shortest-arc arithmetic.
+          lng: normLng(frame.lng === to.lng ? lng : frame.lng),
+          fov: MathUtils.clamp(frame.fov, this.fovMin, this.fovMax)
+        }
+        this.apply(1)
+        if (!duration && !delay) render()
+      }
+    })
+    // Discard any remaining exponential motion, even during the initial delay.
+    if (handle.state === 'running') {
+      this.motion.stop()
+      this.target = this.current()
+    }
+    return handle
   }
 
   private rebase() {
@@ -89,6 +139,7 @@ export default class Controls {
     this.canvas.setPointerCapture(e.pointerId)
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType })
     this.target = this.current()
+    this.tweens.cancel(this)
     this.moved = this.pointers.size > 1
     this.rebase()
     if (!this.moved && this.useMouseMotion(e.pointerType)) this.motion.sample(performance.now(),this.start)
@@ -222,6 +273,7 @@ export default class Controls {
     e.stopPropagation()
     if (!e.deltaY) return
     this.motion.stop()
+    this.tweens.cancel(this)
     const units = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.canvas.clientHeight : 1
     const factor = Math.exp(MathUtils.clamp(e.deltaY * units / 1000, -2, 2))
     this.target.fov = MathUtils.clamp(this.target.fov * factor, this.fovMin, this.fovMax)
@@ -237,7 +289,7 @@ export default class Controls {
 
   private apply(alpha: number) {
     const approach = (from: number, to: number) =>
-      Math.abs(to - from) < Math.max(1e-9, this.fov / 10000) ? to : from + (to - from) * alpha
+      alpha === 1 || Math.abs(to - from) < Math.max(1e-9, this.fov / 10000) ? to : from + (to - from) * alpha
     const lat = approach(this.lat, this.target.lat)
     const lng = approach(this.lng, this.target.lng)
     const fov = approach(this.fov, this.target.fov)

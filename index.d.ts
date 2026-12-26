@@ -1,4 +1,5 @@
 export interface CameraPosition { lat: number; lng: number; fov: number }
+export type MouseMode = 'classic' | 'inertia'
 export interface Level { tileSize: number; size: number; fallback?: boolean }
 export type TileResolver = (side: string, level: number, x: number, y: number) => string
 export type TileSource = string | (() => TileResolver)
@@ -14,15 +15,63 @@ export type SceneSpec = {
 } & ({type: 'sphere'; source: string; options?: SphereOptions}
   | {type: 'multires'; source: TileSource; levels: Level[]})
 
+export type Easing = (progress: number) => number
+export type EasingName = 'linear' | `ease${'In' | 'Out' | 'InOut'}${'Quad' | 'Cubic' | 'Sine' | 'Expo'}`
+export const easings: Readonly<Record<EasingName, Easing>>
+
+export type TweenState = 'running' | 'paused' | 'completed' | 'cancelled'
+export interface TweenHandle {
+  readonly state: TweenState
+  pause(): void
+  resume(): void
+  /** Leave the last displayed value in place. */
+  cancel(): void
+}
+export interface TweenTiming {
+  /** Seconds of active motion. Zero applies the destination after the delay. */
+  duration: number
+  /** Seconds before motion starts (default 0). */
+  delay?: number
+  /** Defaults to linear. Custom functions receive normalized time. */
+  easing?: EasingName | Easing
+  onComplete?: () => void
+  onCancel?: () => void
+}
+export type TweenValue<T> = number | Record<keyof T, number>
+export type TweenFrame<T> = T extends number ? number : { [K in keyof T]: number }
+export interface TweenOptions<T extends TweenValue<T>> extends TweenTiming {
+  from: T
+  to: TweenFrame<T>
+  update: (value: TweenFrame<T>) => void
+  interpolate?: (from: TweenFrame<T>, to: TweenFrame<T>, progress: number) => TweenFrame<T>
+}
+export interface ViewAnimationOptions extends TweenTiming {
+  /** Use the shortest arc (default) or an unwrapped destination relative to the displayed 0–360° start. */
+  longitude?: 'shortest' | 'direct'
+}
+
+/** Independent scheduler. Supply elapsed seconds from one clock. */
+export class Tweens {
+  start<T extends TweenValue<T>>(target: object, channel: string, options: TweenOptions<T>): TweenHandle
+  cancel(target?: object, channel?: string): void
+  tick(delta: number): void
+}
+
 export class Avansel {
   constructor(container: Element)
   readonly container: Element
   readonly canvas: HTMLCanvasElement
   sphere(source: string, options?: SphereOptions): this
   multires(levels: Level[], source: TileSource): this
+  /** Use 0.3.2 drag smoothing or the default direct drag with release inertia. */
+  setMouseMode(mode: MouseMode): this
   withTween(enabled: boolean): this
   getView(): CameraPosition
   setView(view: Partial<CameraPosition>, smooth?: boolean): this
+  animateView(view: Partial<CameraPosition>, options: ViewAnimationOptions): TweenHandle
+  /** Start or replace a channel on the viewer's render loop. */
+  animate<T extends TweenValue<T>>(target: object, channel: string, options: TweenOptions<T>): TweenHandle
+  cancelAnimations(target: object): void
   screenToView(clientX: number, clientY: number): Direction & {x: number; y: number; z: number}
   viewToScreen(direction: Direction): {x: number; y: number; visible: boolean}
   setScenes(scenes: SceneSpec[], start?: string): this

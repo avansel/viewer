@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Choose classic mouse smoothing from 0.3.2 or the default inertia mode with `setMouseMode('classic' | 'inertia')`.
+- Add typed scalar and numeric record tweens with 13 easing presets, custom interpolation and independent target channels.
+- Animate camera views with explicit timing and direction. Start from the visible view, stop residual mouse inertia and let manual input interrupt the camera.
+- Cover animation, hotspot projection, scene changes and input in Chromium, Firefox and WebKit.
+
 ## 0.3.3
 
 - Track the grabbed panorama point during mouse drags and coast in the final direction on release.

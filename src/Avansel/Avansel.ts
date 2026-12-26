@@ -11,8 +11,14 @@ import { screenToView, viewToScreen } from './components/projection'
 import Overlay from './components/hotspot/Overlay'
 import { sceneMap } from './components/tour'
 import type { SceneSpec, Hotspot, Polygon, CameraPosition, Direction, SphereOptions, Level, LoadHooks, TileSource } from './Types'
+import { Tweens } from './systems/Tweens'
+import type { MouseMode, TweenOptions, TweenValue, ViewAnimationOptions } from '../../index'
+
+export { Tweens }
+export { easings } from './systems/easings'
 
 export class Avansel {
+  private readonly tweens = new Tweens()
   readonly loop: Loop
   readonly controls: Controls
   readonly renderer: Renderer
@@ -36,8 +42,8 @@ export class Avansel {
     this.camera = new Camera(container)
     this.resizer = new Resizer(container, this.camera, this.renderer)
     this.loop = new Loop(this.camera, this.scene, this.renderer)
-    this.controls = new Controls(this.camera, this.canvas)
-    this.loop.updatable.push(this.controls)
+    this.controls = new Controls(this.camera, this.canvas, this.tweens)
+    this.loop.updatable.push(this.controls, this.tweens)
     this.overlay = new Overlay(this)
     this.canvas.addEventListener('viewChanged', this.updateLimits)
     this.render()
@@ -58,7 +64,11 @@ export class Avansel {
       ready: () => {
         if (next !== this.pending) return
         const previous = this.sceneId
-        if (this.pano || scene) this.overlay.clear()
+        if (this.pano || scene) {
+          this.tweens.cancel()
+          if (next !== this.pending) return
+          this.overlay.clear()
+        }
         this.pano?.dispose()
         this.controls.stopDrag()
         this.pano = next
@@ -93,6 +103,7 @@ export class Avansel {
       }
     })
     this.pending = next
+    if (this.pano || scene) this.tweens.cancel()
     return this
   }
 
@@ -153,6 +164,21 @@ export class Avansel {
     return this
   }
 
+  animateView(view: Partial<CameraPosition>, options: ViewAnimationOptions) {
+    if (this.destroyed) throw new Error('Viewer has been destroyed')
+    return this.controls.animateView(view, options, () => this.render())
+  }
+
+  animate<T extends TweenValue<T>>(target: object, channel: string, options: TweenOptions<T>) {
+    if (this.destroyed) throw new Error('Viewer has been destroyed')
+    return this.tweens.start(target, channel, options)
+  }
+
+  cancelAnimations(target: object) {
+    if (!target || typeof target !== 'object') throw new TypeError('A target object is required')
+    this.tweens.cancel(target)
+  }
+
   screenToView(clientX: number, clientY: number) {
     return screenToView(this.camera.get(), this.canvas.getBoundingClientRect(), clientX, clientY)
   }
@@ -168,6 +194,11 @@ export class Avansel {
 
   multires(levels: Level[], source: TileSource) {
     return this.load(hooks => new Multires(levels, source, this.controls, hooks))
+  }
+
+  setMouseMode(mode: MouseMode) {
+    this.controls.setMouseMode(mode)
+    return this
   }
 
   withTween(enabled: boolean) {
@@ -188,6 +219,7 @@ export class Avansel {
   stop() {
     this.controls.stopDrag()
     this.loop.stop()
+    this.tweens.cancel()
   }
 
   destroy() {

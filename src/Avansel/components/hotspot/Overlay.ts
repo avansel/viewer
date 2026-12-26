@@ -62,13 +62,16 @@ export default class Overlay {
     const data = {...item.data,...changes,id}
     validateHotspot(data)
     item.data = data
-    item.button.textContent = data.label
+    if (item.button.textContent !== data.label) item.button.textContent = data.label
     this.draw()
   }
 
   remove(id: string) {
-    this.markers.get(id)?.button.remove()
+    const item = this.markers.get(id)
+    if (!item) return
     this.markers.delete(id)
+    item.button.remove()
+    this.viewer.cancelAnimations(item.button)
   }
 
   addPolygon(area: Polygon) {
@@ -106,8 +109,11 @@ export default class Overlay {
   }
 
   removePolygon(id: string) {
-    this.areas.get(id)?.shape.remove()
+    const item = this.areas.get(id)
+    if (!item) return
     this.areas.delete(id)
+    item.shape.remove()
+    this.viewer.cancelAnimations(item.shape)
   }
 
   private activate(item: Area) {

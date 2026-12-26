@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import Camera from '../components/Camera'
 import Controls from './Controls'
+import { Tweens } from './Tweens'
 
+let tweens: Tweens
 let controls: Controls
 let canvas: HTMLCanvasElement
 let releases: number[]
@@ -19,7 +21,8 @@ beforeEach(() => {
     setPointerCapture() {},
     hasPointerCapture: () => false
   }) as unknown as HTMLCanvasElement
-  controls = new Controls(new Camera(canvas), canvas)
+  tweens = new Tweens()
+  controls = new Controls(new Camera(canvas), canvas, tweens)
   releases = []
   clicks = 0
   canvas.addEventListener('dragRelease', (e) => releases.push((e as CustomEvent).detail.speed))
@@ -157,4 +160,87 @@ it('does not turn a primary click into a fling', () => {
   pointer('lostpointercapture', 0)
   expect(clicks).toBe(1)
   expect(releases).toHaveLength(0)
+})
+
+it.each([{duration: 0}, {duration: 0.1}, {duration: 0.1, delay: 0.2}])(
+  'hands the camera from inertia to a tween without drift (%o)',
+  options => {
+    drag()
+    pointer('pointerup', 0)
+    expect(controls.motion.moving).toBe(true)
+    const from = controls.position()
+    const handle = controls.animateView({lng: 130}, options, () => {})
+    expect(controls.motion.moving).toBe(false)
+    vi.advanceTimersByTime(100)
+    controls.tick(0.1)
+    if (options.duration) expect(controls.position()).toEqual(from)
+    tweens.tick(0.1)
+    if (options.delay) {
+      expect(controls.position()).toEqual(from)
+      tweens.tick(0.2)
+    }
+    expect(handle.state).toBe('completed')
+    controls.tick(0.1)
+    expect(controls.position()).toEqual({...from, lng: 130})
+  }
+)
+
+it('keeps coasting after invalid timing and cancels only the camera on a new drag', () => {
+  drag()
+  pointer('pointerup', 0)
+  expect(() => controls.animateView({lng: 100}, {duration: -1}, () => {})).toThrow()
+  expect(controls.motion.moving).toBe(true)
+  const camera = controls.animateView({lng: 100}, {duration: 1}, () => {})
+  const other = tweens.start({}, 'blend', {from: 0, to: 1, duration: 1, update() {}})
+  tweens.tick(0.2)
+  drag()
+  pointer('pointerup', 0)
+  expect(camera.state).toBe('cancelled')
+  expect(controls.motion.moving).toBe(true)
+  tweens.tick(0.8)
+  expect(other.state).toBe('completed')
+})
+
+it('matches the 0.3.2 mouse scale and smoothing, then switches back to inertia', () => {
+  controls.setMouseMode('classic')
+  const start = controls.position()
+  drag()
+  expect(controls.position()).toEqual(start)
+  pointer('pointerup', 0)
+  controls.tick(0.1)
+  const dx = -120 * start.fov * 1.5 / canvas.clientWidth
+  expect(controls.position().lng).toBeCloseTo(start.lng + dx * (1 - Math.exp(-0.9)), 9)
+  expect(releases).toEqual([])
+  expect(controls.motion.moving).toBe(false)
+  const stopped = controls.position()
+  controls.setMouseMode('inertia')
+  controls.tick(0.1)
+  expect(controls.position()).toEqual(stopped)
+  drag()
+  expect(controls.position()).not.toEqual(stopped)
+  pointer('pointerup', 0)
+  expect(controls.motion.moving).toBe(true)
+  controls.setMouseMode('inertia')
+  expect(() => controls.setMouseMode('unknown' as never)).toThrow(TypeError)
+  expect(controls.motion.moving).toBe(true)
+  controls.setMouseMode('classic')
+  expect(controls.motion.moving).toBe(false)
+})
+
+it('clears pending mouse release on mode change and leaves touch and animation alone', () => {
+  drag()
+  pointer('lostpointercapture', 0)
+  controls.setMouseMode('classic')
+  pointer('pointerup', 0)
+  expect(controls.isInteracting).toBe(false)
+  expect(releases).toEqual([])
+  drag('touch')
+  controls.setMouseMode('inertia')
+  expect(controls.isInteracting).toBe(true)
+  pointer('pointerup', 0, 420, 'touch')
+  const camera = controls.animateView({lng: 110}, {duration: 1}, () => {})
+  controls.setMouseMode('classic')
+  tweens.tick(1)
+  expect(camera.state).toBe('completed')
+  expect(controls.position().lng).toBe(110)
 })
