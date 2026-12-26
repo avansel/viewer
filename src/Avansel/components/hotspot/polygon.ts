@@ -1,4 +1,5 @@
 import { Frustum, Matrix4, PerspectiveCamera, Vector3 } from 'three'
+import { copyLink } from '../navigation'
 import { clip } from '../clip'
 import { latLngToPos } from '../utils'
 import type { Direction, Polygon } from '../../Types'
@@ -10,7 +11,7 @@ export function copyPolygon(data: Polygon): Polygon {
     !data.vertices.every(p => Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 && Number.isFinite(p.lng))) {
     throw new TypeError('Each polygon needs an id, label and at least three valid directions')
   }
-  return {...data, vertices:data.vertices.map(p => ({...p}))}
+  return {...data, ...copyLink(data), vertices:data.vertices.map(p => ({...p}))}
 }
 
 // Project unit directions, rather than interpolating longitude at the 0° seam.

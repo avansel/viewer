@@ -1,4 +1,5 @@
 import { DragMotion, trackPoint, type DragSettings } from './DragMotion'
+import { Gyroscope } from './Gyroscope'
 import { AutoRotate } from './AutoRotate'
 import { MathUtils } from 'three'
 import Camera from '../components/Camera'
@@ -14,6 +15,8 @@ const releaseConfirmationMs = 50
 export default class Controls {
   readonly motion = new DragMotion()
   readonly auto = new AutoRotate()
+  readonly gyro: Gyroscope
+  transitioning = false
   private viewJob?: TweenHandle
 
   setMouseMode(mode: MouseMode) {
@@ -49,6 +52,12 @@ export default class Controls {
   private listeners = new AbortController()
 
   constructor(public camera: Camera, public canvas: HTMLCanvasElement, private tweens: Tweens) {
+    this.gyro = new Gyroscope(canvas, () => {
+      this.auto.interrupt()
+      this.motion.stop()
+      this.target = this.current()
+      this.tweens.cancel(this)
+    }, this.auto.interrupt)
     const options = { signal: this.listeners.signal }
     canvas.style.touchAction = 'none'
     canvas.style.userSelect = 'none'
@@ -88,6 +97,7 @@ export default class Controls {
   setView(view: Partial<CameraPosition>, smooth = false) {
     const {lat = this.lat, lng = this.lng, fov = this.fov} = view
     if (![lat,lng,fov].every(Number.isFinite)) throw new RangeError('View fields must be finite')
+    this.gyro.recenter()
     this.auto.interrupt()
     this.motion.stop()
     this.tweens.cancel(this)
@@ -106,6 +116,7 @@ export default class Controls {
     const {longitude = 'shortest', duration, delay, easing, onComplete, onCancel} = options
     if (![lat, lng, fov].every(Number.isFinite)) throw new RangeError('View fields must be finite')
     if (longitude !== 'shortest' && longitude !== 'direct') throw new TypeError('Unknown longitude mode')
+    if (this.gyro.active) throw new Error('Disable the gyroscope before animating the camera')
     if (this.isInteracting) throw new Error('Cannot animate the camera during a gesture')
     const to = {
       lat: normLat(lat),
@@ -156,6 +167,7 @@ export default class Controls {
     this.motion.stop()
     this.canvas.setPointerCapture(e.pointerId)
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType })
+    this.gyro.recenter()
     this.target = this.current()
     this.tweens.cancel(this)
     this.moved = this.pointers.size > 1
@@ -261,6 +273,7 @@ export default class Controls {
     this.clearCaptureLoss()
     if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId)
     this.moved = true
+    this.gyro.recenter()
     if (this.isInteracting) this.rebase()
   }
 
@@ -300,17 +313,30 @@ export default class Controls {
   }
 
   tick(delta: number) {
+    if (this.transitioning) return
+    if (this.gyro.active && (this.isInteracting || this.motion.moving ||
+        this.target.lng !== this.lng || this.target.lat !== this.lat)) this.gyro.recenter()
     if (this.motion.moving && !this.isInteracting) {
       const view = this.motion.advance(performance.now(),this.current())
       if(view){ this.target = view; this.apply(1) }
       return
+    }
+    if (this.gyro.active && !this.isInteracting && this.target.lng === this.lng && this.target.lat === this.lat) {
+      const view = this.gyro.advance(delta,this.position())
+      if (view) {
+        // A simultaneous wheel zoom keeps its own smoothing.
+        const fov = this.target.fov
+        this.target = {...view,fov:this.fov}
+        this.apply(1)
+        this.target.fov = fov
+      }
     }
     if (this.target.lng !== this.lng || this.target.lat !== this.lat || this.target.fov !== this.fov) {
       if (this.tween) this.apply(1 - Math.exp(-9 * delta))
       return
     }
     // Idle time excludes gestures, inertia, manual smoothing and camera tweens.
-    if (this.isInteracting || this.viewJob?.state === 'running' || this.viewJob?.state === 'paused') return
+    if (this.gyro.active || this.isInteracting || this.viewJob?.state === 'running' || this.viewJob?.state === 'paused') return
     const degrees = this.auto.advance(delta)
     if (degrees) {
       this.target.lng = normLng(this.lng + degrees)
@@ -343,6 +369,7 @@ export default class Controls {
   }
 
   destroy() {
+    this.gyro.destroy()
     this.auto.destroy()
     this.listeners.abort()
     this.reset()

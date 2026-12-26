@@ -2,14 +2,17 @@ import { strict as assert } from 'node:assert'
 import { resolve } from 'node:path'
 import { chromium, firefox, webkit } from 'playwright'
 import { autoRotate } from './auto-rotate.mjs'
+import { navigation } from './navigation.mjs'
 import { animations } from './animation.mjs'
 
-for (const engine of [chromium, firefox, webkit]) {
+const channel = process.env.AVANSEL_BROWSER
+const engines = channel === 'chrome' || channel === 'msedge' ? [chromium] : [chromium, firefox, webkit]
+for (const engine of engines) {
   // On Linux, Firefox needs a display (Xvfb in CI) for software WebGL.
-  const browser = await engine.launch(engine === chromium ? {args:['--enable-unsafe-swiftshader']} :
+  const browser = await engine.launch(engine === chromium ? {channel,args:['--enable-unsafe-swiftshader']} :
     engine === firefox && process.platform === 'linux' ?
       {headless:false, firefoxUserPrefs:{'webgl.force-enabled':true}} : {})
-  console.log(engine.name(), browser.version())
+  console.log(channel || engine.name(), browser.version())
   try {
     // Firefox touch emulation suppresses mouse PointerEvents. Exercise touch separately.
     const hasTouch = engine !== firefox
@@ -244,6 +247,8 @@ for (const engine of [chromium, firefox, webkit]) {
       v.destroy()
       return [host.childElementCount,active.state,pending.state]
     }),[0,'cancelled','cancelled'])
+    await navigation(p)
+    console.log(engine.name(),'heading, walkthrough, transitions, sensor replay and cleanup passed')
     await p.close()
     const touch = await browser.newPage({viewport:{width:390,height:844},hasTouch:true})
     touch.on('pageerror', e=>errors.push(e.message))
