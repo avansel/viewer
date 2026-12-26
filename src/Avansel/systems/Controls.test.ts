@@ -11,6 +11,7 @@ describe('camera animation', () => {
   const render = vi.fn()
   beforeEach(() => {
     vi.stubGlobal('window', new EventTarget())
+    vi.stubGlobal('document', new EventTarget())
     canvas = Object.assign(new EventTarget(), {style: {}, clientWidth: 400, clientHeight: 300}) as HTMLCanvasElement
     group = new Tweens()
     controls = new Controls(new Camera(canvas), canvas, group)
@@ -78,7 +79,6 @@ describe('camera animation', () => {
   })
 
   it('detaches after a completion callback stops the renderer inside a frame', async () => {
-    vi.stubGlobal('document', new EventTarget())
     const setAnimationLoop = vi.fn()
     const loop = new Loop(controls.camera, {get: () => ({})} as Scene,
       {get: () => ({render, setAnimationLoop})} as unknown as Renderer)

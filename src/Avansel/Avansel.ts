@@ -12,7 +12,7 @@ import Overlay from './components/hotspot/Overlay'
 import { sceneMap } from './components/tour'
 import type { SceneSpec, Hotspot, Polygon, CameraPosition, Direction, SphereOptions, Level, LoadHooks, TileSource } from './Types'
 import { Tweens } from './systems/Tweens'
-import type { TweenOptions, TweenValue, ViewAnimationOptions } from '../../index'
+import type { MouseMode, TweenOptions, TweenValue, ViewAnimationOptions } from '../../index'
 
 export { Tweens }
 export { easings } from './systems/easings'
@@ -70,6 +70,7 @@ export class Avansel {
           this.overlay.clear()
         }
         this.pano?.dispose()
+        this.controls.stopDrag()
         this.pano = next
         this.pending = undefined
         this.scene.add(next.get())
@@ -195,6 +196,11 @@ export class Avansel {
     return this.load(hooks => new Multires(levels, source, this.controls, hooks))
   }
 
+  setMouseMode(mode: MouseMode) {
+    this.controls.setMouseMode(mode)
+    return this
+  }
+
   withTween(enabled: boolean) {
     this.controls.setTween(enabled)
     return this
@@ -211,6 +217,7 @@ export class Avansel {
   }
 
   stop() {
+    this.controls.stopDrag()
     this.loop.stop()
     this.tweens.cancel()
   }

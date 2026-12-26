@@ -37,6 +37,10 @@ const viewer = new Avansel(document.querySelector('#pano'))
 viewer.sphere('/images/overlook.jpg').start()
 ```
 
+Drag to look around. Mouse input follows the pointer at 1×. Release while moving to coast, or hold still for 300 ms before releasing to stop. Speed drops to 10% in 360 ms. Use `withTween(false)` to disable inertia and wheel smoothing. Explicit camera animations still work in either mode.
+
+Use `viewer.setMouseMode('classic')` for the smoothed drag from 0.3.2. Switch back with `viewer.setMouseMode('inertia')`. [Compare both modes in the same panorama](https://avansel.github.io/examples/sphere/).
+
 For a page without a bundler, use the [standalone browser example](https://avansel.github.io/documentation/#start-here). Use a browser with WebGL. When hosting images on a different origin, enable CORS for your site.
 
 See the [documentation](https://avansel.github.io/documentation/) for [animation options](https://avansel.github.io/documentation/#tweens), camera controls, tours, overlays, JPEG conversion, tiled images, events and cleanup.

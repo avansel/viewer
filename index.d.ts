@@ -1,4 +1,5 @@
 export interface CameraPosition { lat: number; lng: number; fov: number }
+export type MouseMode = 'classic' | 'inertia'
 export interface Level { tileSize: number; size: number; fallback?: boolean }
 export type TileResolver = (side: string, level: number, x: number, y: number) => string
 export type TileSource = string | (() => TileResolver)
@@ -62,6 +63,8 @@ export class Avansel {
   readonly canvas: HTMLCanvasElement
   sphere(source: string, options?: SphereOptions): this
   multires(levels: Level[], source: TileSource): this
+  /** Use 0.3.2 drag smoothing or the default direct drag with release inertia. */
+  setMouseMode(mode: MouseMode): this
   withTween(enabled: boolean): this
   getView(): CameraPosition
   setView(view: Partial<CameraPosition>, smooth?: boolean): this

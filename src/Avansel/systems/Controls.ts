@@ -1,14 +1,35 @@
+import { DragMotion, trackPoint, type DragSettings } from './DragMotion'
 import { MathUtils } from 'three'
 import Camera from '../components/Camera'
 import { normLng, normLat } from '../components/utils'
 import { controls } from '../config.json'
-import type { ViewAnimationOptions, TweenHandle } from '../../../index'
+import type { MouseMode, ViewAnimationOptions, TweenHandle } from '../../../index'
 import type { Tweens } from './Tweens'
 import type { CameraPosition } from '../Types'
 
 type Point = { x: number, y: number }
+const releaseConfirmationMs = 50
 
 export default class Controls {
+  readonly motion = new DragMotion()
+
+  setMouseMode(mode: MouseMode) {
+    if (mode !== 'classic' && mode !== 'inertia') throw new TypeError('Expected "classic" or "inertia"')
+    const direct = mode === 'inertia'
+    if (direct !== this.motion.config.direct) this.setDrag({...this.motion.config, direct})
+  }
+
+  setDrag(settings: DragSettings) {
+    if ([...this.pointers.values()].some(p => p.pointerType === 'mouse')) this.reset()
+    else if (settings.direct !== this.motion.config.direct) {
+      this.motion.stop()
+      // Drop residual classic panning without interrupting zoom, touch or explicit tweens.
+      this.target.lng = this.lng
+      this.target.lat = this.lat
+    } else if (settings.decayMs <= 0) this.motion.stop()
+    this.motion.config = {...settings}
+  }
+
   tween = true
   fovMax = controls.fovMax
   fovMin = controls.fovMin
@@ -16,7 +37,8 @@ export default class Controls {
   lat = 0
   fov = 70
   private target = this.current()
-  private pointers = new Map<number, Point>()
+  private pointers = new Map<number, Point & { pointerType: string }>()
+  private captureLossTimer?: ReturnType<typeof setTimeout>
   private anchor: Point
   private start: CameraPosition
   private distance = 0
@@ -32,17 +54,22 @@ export default class Controls {
     canvas.addEventListener('pointerup', this.up, options)
     canvas.addEventListener('pointercancel', this.cancel, options)
     canvas.addEventListener('contextmenu', this.contextMenu, options)
-    canvas.addEventListener('lostpointercapture', this.cancel, options)
+    canvas.addEventListener('lostpointercapture', this.lostCapture, options)
     canvas.addEventListener('wheel', this.wheel, { ...options, passive: false })
     window.addEventListener('blur', this.reset, options)
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.reset() }, options)
     camera.lookAt(this.lat, this.lng)
   }
 
   get isInteracting() { return this.pointers.size > 0 }
+  private useMouseMotion(pointerType: string) {
+    return pointerType === 'mouse' && this.tween && this.motion.config.direct
+  }
   private current() { return { lat: this.lat, lng: this.lng, fov: this.fov } }
   position(): CameraPosition { return { lat: this.lat, lng: normLng(this.lng), fov: this.fov } }
 
   setTween(enabled: boolean) {
+    this.motion.stop()
     this.tween = enabled
     this.target = this.current()
   }
@@ -50,6 +77,7 @@ export default class Controls {
   setView(view: Partial<CameraPosition>, smooth = false) {
     const {lat = this.lat, lng = this.lng, fov = this.fov} = view
     if (![lat,lng,fov].every(Number.isFinite)) throw new RangeError('View fields must be finite')
+    this.motion.stop()
     this.tweens.cancel(this)
     this.target = {
       lat: normLat(lat),
@@ -75,9 +103,13 @@ export default class Controls {
     const handle = this.tweens.start(this, 'view', {
       from, to, duration, delay, easing, onComplete, onCancel,
       update: frame => {
+        // Zero-duration jobs may complete before start() returns.
+        if (!duration && !delay) this.motion.stop()
         // Keep the manual target synchronized, including after a resize or interruption.
         this.target = {
-          lat: normLat(frame.lat), lng: normLng(frame.lng),
+          lat: normLat(frame.lat),
+          // Use the requested endpoint to avoid rounding drift from shortest-arc arithmetic.
+          lng: normLng(frame.lng === to.lng ? lng : frame.lng),
           fov: MathUtils.clamp(frame.fov, this.fovMin, this.fovMax)
         }
         this.apply(1)
@@ -85,7 +117,10 @@ export default class Controls {
       }
     })
     // Discard any remaining exponential motion, even during the initial delay.
-    if (handle.state === 'running') this.target = this.current()
+    if (handle.state === 'running') {
+      this.motion.stop()
+      this.target = this.current()
+    }
     return handle
   }
 
@@ -97,20 +132,43 @@ export default class Controls {
   }
 
   private down = (e: PointerEvent) => {
+    if (this.captureLossTimer !== undefined) this.reset()
     if (e.button !== 0 || this.pointers.size >= 2) return
     e.preventDefault()
+    this.motion.stop()
     this.canvas.setPointerCapture(e.pointerId)
-    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType })
     this.target = this.current()
     this.tweens.cancel(this)
     this.moved = this.pointers.size > 1
     this.rebase()
+    if (!this.moved && this.useMouseMotion(e.pointerType)) this.motion.sample(performance.now(),this.start)
+  }
+
+  private dragTo(view:Pick<CameraPosition,'lat'|'lng'>, time=performance.now()) {
+    this.target = {...this.current(), ...view}
+    this.apply(1)
+    this.motion.sample(time,this.current())
+  }
+
+  private releaseDrag(pointerType: string, time=performance.now()) {
+    const pause = this.motion.release(time,this.fov)
+    this.canvas.dispatchEvent(new CustomEvent('dragRelease', {
+      detail: {pointerType,pause,speed:this.motion.speed}
+    }))
   }
 
   private move = (e: PointerEvent) => {
     if (!this.pointers.has(e.pointerId)) return
+    // A mouse can report the released buttons before pointerup reaches us.
+    if (e.pointerType === 'mouse' && e.buttons === 0) return this.finish(e, false)
+    if (this.captureLossTimer !== undefined) return this.cancel(e)
     if (e.pointerType === 'mouse' && !(e.buttons & 1)) return this.cancel(e)
-    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    this.moveTo(e,performance.now())
+  }
+
+  private moveTo(e: PointerEvent, time: number) {
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType })
     const [a, b] = this.pointers.values()
     if (b) {
       const distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))
@@ -119,6 +177,11 @@ export default class Controls {
       const dx = this.anchor.x - a.x, dy = a.y - this.anchor.y
       if (!this.moved && Math.hypot(dx, dy) < 3) return
       this.moved = true
+      if (this.useMouseMotion(e.pointerType)) {
+        const view = trackPoint(this.start, this.anchor, a, this.canvas.getBoundingClientRect(),this.motion.config.gain)
+        this.dragTo(view,time)
+        return
+      }
       const scale = this.start.fov * controls.moveFactor / Math.max(1, this.canvas.clientWidth)
       this.target.lng = this.start.lng + dx * scale
       this.target.lat = normLat(this.start.lat + dy * scale)
@@ -127,15 +190,57 @@ export default class Controls {
   }
 
   private up = (e: PointerEvent) => {
-    if (!this.pointers.has(e.pointerId)) return
-    const click = !this.moved && e.button === 0 &&
+    this.finish(e,true)
+  }
+
+  private finish(e: PointerEvent, explicitUp: boolean) {
+    const prev=this.pointers.get(e.pointerId)
+    if (!prev) return
+    const time=performance.now()
+    const primary=!explicitUp || e.button===0 || (e.pointerType==='mouse' && e.button===-1)
+    const single=primary && this.pointers.size===1 && this.useMouseMotion(prev.pointerType)
+    // Some browsers report the final displacement only on pointerup. A
+    // buttons=0 fallback can be a later hover, so never use its position.
+    if (single && explicitUp && Math.hypot(e.clientX-prev.x,e.clientY-prev.y)>=2)
+      this.moveTo(e,time)
+    const click = explicitUp && !this.moved && e.button === 0 &&
       Math.hypot(e.clientX - this.anchor.x, e.clientY - this.anchor.y) < 3
-    this.cancel(e)
+    const fling = this.moved && single
+    this.releasePointer(e)
+    if (fling) this.releaseDrag(e.pointerType,time)
+    else this.motion.stop()
     if (click) this.canvas.dispatchEvent(new CustomEvent('panoClick', { detail: e }))
   }
 
+  private lostCapture = (e: PointerEvent) => {
+    const pointer = this.pointers.get(e.pointerId)
+    if (!pointer) return
+    // A mouse release may arrive as loss -> hover (buttons=0) -> up.
+    // Keep the samples only until hover/up confirms release. Never fling
+    // on capture loss alone, or use its coordinates as a final movement.
+    if (this.useMouseMotion(pointer.pointerType) && e.buttons === 0 && this.moved &&
+        this.pointers.size === 1) {
+      this.captureLossTimer ??= setTimeout(() => this.cancel(e), releaseConfirmationMs)
+      return
+    }
+    this.cancel(e)
+  }
+
+  private clearCaptureLoss() {
+    if (this.captureLossTimer === undefined) return
+    clearTimeout(this.captureLossTimer)
+    this.captureLossTimer = undefined
+  }
+
   private cancel = (e: PointerEvent) => {
+    if (!this.pointers.has(e.pointerId)) return
+    this.motion.stop()
+    this.releasePointer(e)
+  }
+
+  private releasePointer(e: PointerEvent) {
     if (!this.pointers.delete(e.pointerId)) return
+    this.clearCaptureLoss()
     if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId)
     this.moved = true
     if (this.isInteracting) this.rebase()
@@ -148,7 +253,14 @@ export default class Controls {
     this.reset()
   }
 
+  stopDrag() {
+    if (this.isInteracting) this.reset()
+    else this.motion.stop()
+  }
+
   private reset = () => {
+    this.clearCaptureLoss()
+    this.motion.stop()
     for (const id of this.pointers.keys()) {
       if (this.canvas.hasPointerCapture(id)) this.canvas.releasePointerCapture(id)
     }
@@ -159,6 +271,8 @@ export default class Controls {
   private wheel = (e: WheelEvent) => {
     e.preventDefault()
     e.stopPropagation()
+    if (!e.deltaY) return
+    this.motion.stop()
     this.tweens.cancel(this)
     const units = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.canvas.clientHeight : 1
     const factor = Math.exp(MathUtils.clamp(e.deltaY * units / 1000, -2, 2))
@@ -167,7 +281,10 @@ export default class Controls {
   }
 
   tick(delta: number) {
-    if (this.tween) this.apply(1 - Math.exp(-9 * delta))
+    if (this.motion.moving && !this.isInteracting) {
+      const view = this.motion.advance(performance.now(),this.current())
+      if(view){ this.target = view; this.apply(1) }
+    } else if (this.tween) this.apply(1 - Math.exp(-9 * delta))
   }
 
   private apply(alpha: number) {

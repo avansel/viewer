@@ -247,7 +247,7 @@ function generateUUID() {
 
 }
 
-function clamp( value, min, max ) {
+function clamp$1( value, min, max ) {
 
 	return Math.max( min, Math.min( max, value ) );
 
@@ -365,13 +365,13 @@ function seededRandom( s ) {
 
 }
 
-function degToRad( degrees ) {
+function degToRad$1( degrees ) {
 
 	return degrees * DEG2RAD;
 
 }
 
-function radToDeg( radians ) {
+function radToDeg$1( radians ) {
 
 	return radians * RAD2DEG;
 
@@ -520,7 +520,7 @@ var MathUtils = /*#__PURE__*/Object.freeze({
 	DEG2RAD: DEG2RAD,
 	RAD2DEG: RAD2DEG,
 	generateUUID: generateUUID,
-	clamp: clamp,
+	clamp: clamp$1,
 	euclideanModulo: euclideanModulo,
 	mapLinear: mapLinear,
 	inverseLerp: inverseLerp,
@@ -533,8 +533,8 @@ var MathUtils = /*#__PURE__*/Object.freeze({
 	randFloat: randFloat,
 	randFloatSpread: randFloatSpread,
 	seededRandom: seededRandom,
-	degToRad: degToRad,
-	radToDeg: radToDeg,
+	degToRad: degToRad$1,
+	radToDeg: radToDeg$1,
 	isPowerOfTwo: isPowerOfTwo,
 	ceilPowerOfTwo: ceilPowerOfTwo,
 	floorPowerOfTwo: floorPowerOfTwo,
@@ -1562,8 +1562,8 @@ class Color {
 
 		// h,s,l ranges are in 0.0 - 1.0
 		h = euclideanModulo( h, 1 );
-		s = clamp( s, 0, 1 );
-		l = clamp( l, 0, 1 );
+		s = clamp$1( s, 0, 1 );
+		l = clamp$1( l, 0, 1 );
 
 		if ( s === 0 ) {
 
@@ -1788,7 +1788,7 @@ class Color {
 
 		ColorManagement.fromWorkingColorSpace( toComponents( this, _rgb ), colorSpace );
 
-		return clamp( _rgb.r * 255, 0, 255 ) << 16 ^ clamp( _rgb.g * 255, 0, 255 ) << 8 ^ clamp( _rgb.b * 255, 0, 255 ) << 0;
+		return clamp$1( _rgb.r * 255, 0, 255 ) << 16 ^ clamp$1( _rgb.g * 255, 0, 255 ) << 8 ^ clamp$1( _rgb.b * 255, 0, 255 ) << 0;
 
 	}
 
@@ -3775,7 +3775,7 @@ class Quaternion {
 
 	angleTo( q ) {
 
-		return 2 * Math.acos( Math.abs( clamp( this.dot( q ), -1, 1 ) ) );
+		return 2 * Math.acos( Math.abs( clamp$1( this.dot( q ), -1, 1 ) ) );
 
 	}
 
@@ -4586,7 +4586,7 @@ class Vector3 {
 
 		// clamp, to handle numerical problems
 
-		return Math.acos( clamp( theta, -1, 1 ) );
+		return Math.acos( clamp$1( theta, -1, 1 ) );
 
 	}
 
@@ -6983,7 +6983,7 @@ class Euler {
 
 			case 'XYZ':
 
-				this._y = Math.asin( clamp( m13, -1, 1 ) );
+				this._y = Math.asin( clamp$1( m13, -1, 1 ) );
 
 				if ( Math.abs( m13 ) < 0.9999999 ) {
 
@@ -7001,7 +7001,7 @@ class Euler {
 
 			case 'YXZ':
 
-				this._x = Math.asin( - clamp( m23, -1, 1 ) );
+				this._x = Math.asin( - clamp$1( m23, -1, 1 ) );
 
 				if ( Math.abs( m23 ) < 0.9999999 ) {
 
@@ -7019,7 +7019,7 @@ class Euler {
 
 			case 'ZXY':
 
-				this._x = Math.asin( clamp( m32, -1, 1 ) );
+				this._x = Math.asin( clamp$1( m32, -1, 1 ) );
 
 				if ( Math.abs( m32 ) < 0.9999999 ) {
 
@@ -7037,7 +7037,7 @@ class Euler {
 
 			case 'ZYX':
 
-				this._y = Math.asin( - clamp( m31, -1, 1 ) );
+				this._y = Math.asin( - clamp$1( m31, -1, 1 ) );
 
 				if ( Math.abs( m31 ) < 0.9999999 ) {
 
@@ -7055,7 +7055,7 @@ class Euler {
 
 			case 'YZX':
 
-				this._z = Math.asin( clamp( m21, -1, 1 ) );
+				this._z = Math.asin( clamp$1( m21, -1, 1 ) );
 
 				if ( Math.abs( m21 ) < 0.9999999 ) {
 
@@ -7073,7 +7073,7 @@ class Euler {
 
 			case 'XZY':
 
-				this._z = Math.asin( - clamp( m12, -1, 1 ) );
+				this._z = Math.asin( - clamp$1( m12, -1, 1 ) );
 
 				if ( Math.abs( m12 ) < 0.9999999 ) {
 
@@ -28815,6 +28815,136 @@ class Loop {
     }
 }
 
+const { degToRad, radToDeg, clamp } = MathUtils;
+const historyMs = 160;
+const holdMs = 300;
+// Project the grabbed ray back onto the pointer's new screen position.
+// With a level horizon and a perspective camera its elevation satisfies
+// sin(elevation) = (sin(pitch) + v*cos(pitch))/sqrt(1 + u*u + v*v).
+function trackPoint(start, origin, to, rect, gain) {
+    const f = Math.max(1, rect.height) / (2 * Math.tan(degToRad(start.fov / 2)));
+    const u0 = (origin.x - rect.left - rect.width / 2) / f;
+    const v0 = (rect.top + rect.height / 2 - origin.y) / f;
+    const u = u0 + ((to.x - origin.x) * gain) / f;
+    const v = v0 - ((to.y - origin.y) * gain) / f;
+    const p0 = degToRad(start.lat);
+    const alt = (Math.sin(p0) + v0 * Math.cos(p0)) / Math.hypot(1, u0, v0);
+    const value = (alt * Math.hypot(1, u, v)) / Math.hypot(1, v);
+    const p = Math.asin(clamp(value, -1, 1)) - Math.atan(v);
+    const d0 = Math.cos(p0) - v0 * Math.sin(p0);
+    const d = Math.cos(p) - v * Math.sin(p);
+    // A level horizon cannot track every off-axis ray near a pole.
+    // Blend into angular drag before the exact solution becomes singular.
+    const weight = MathUtils.smoothstep(Math.min(d0, d), 0.08, 0.36);
+    const flatYaw = Math.atan(u0) - Math.atan(u);
+    const exactYaw = Math.atan2(u0, Math.max(1e-8, d0)) - Math.atan2(u, Math.max(1e-8, d));
+    const flatPitch = p0 + Math.atan(v0) - Math.atan(v);
+    return {
+        lat: clamp(radToDeg(flatPitch + (p - flatPitch) * weight), -89.99, 89.99),
+        lng: start.lng + radToDeg(flatYaw + (exactYaw - flatYaw) * weight)
+    };
+}
+class DragMotion {
+    constructor() {
+        this.config = { direct: true, gain: 1, decayMs: 360 };
+        this.samples = [];
+        this.stamp = 0;
+    }
+    get moving() {
+        return !!this.velocity;
+    }
+    get speed() {
+        return this.velocity ? Math.hypot(this.velocity.lat, this.velocity.lng) : 0;
+    }
+    stop() {
+        this.samples = [];
+        this.velocity = undefined;
+    }
+    sample(time, { lat, lng }) {
+        const a = this.samples;
+        const prev = a[a.length - 1];
+        // A stationary mouse can keep emitting events. Time the pause from the
+        // last actual change, and keep the origin if a flick fits in one tick.
+        if (prev && lat === prev.lat && lng === prev.lng)
+            return;
+        if (prev && time <= prev.time) {
+            time = prev.time;
+            if (a.length > 1)
+                a.pop();
+        }
+        a.push({ time, lat, lng });
+        while (a.length > 2 && a[1].time <= time - historyMs)
+            a.shift();
+    }
+    release(time, fov, now = performance.now()) {
+        const a = this.samples;
+        this.stop();
+        const last = a[a.length - 1];
+        const idle = last ? Math.max(0, time - last.time) : 0;
+        if (!this.config.direct || this.config.decayMs <= 0 || a.length < 2 || idle >= holdMs)
+            return idle;
+        // Average over the last continuous stroke. Lifting a finger often slows
+        // the last few pixels. A deliberate reversal starts a new stroke.
+        let lat = 0, lng = 0, elapsed = 0;
+        for (let i = a.length - 1; i > 0 && elapsed < historyMs; i--) {
+            const dt = a[i].time - a[i - 1].time;
+            const dy = a[i].lat - a[i - 1].lat, dx = a[i].lng - a[i - 1].lng;
+            if (i < a.length - 1 && dt >= historyMs)
+                break;
+            if (Math.hypot(lat, lng) > fov * 0.008 && dy * lat + dx * lng < 0)
+                break;
+            const fraction = dt > 0 ? Math.min(1, (historyMs - elapsed) / dt) : 1;
+            lat += dy * fraction;
+            lng += dx * fraction;
+            elapsed += dt * fraction;
+        }
+        const k = ((1 - MathUtils.smoothstep(idle, 110, holdMs)) * 1000) / Math.max(elapsed, 16);
+        this.launch({ lat: lat * k, lng: lng * k }, fov, now);
+        return idle;
+    }
+    launch({ lat, lng }, fov, now = performance.now()) {
+        this.stop();
+        if (!this.config.direct || this.config.decayMs <= 0)
+            return;
+        const speed = Math.hypot(lat, lng);
+        if (speed < fov * 0.04)
+            return;
+        const scale = Math.min(1, (3.25 * fov) / speed);
+        this.velocity = { lat: lat * scale, lng: lng * scale };
+        // Event timestamps can have a different time origin from the render loop in WebKit.
+        this.stamp = now;
+    }
+    advance(now, current) {
+        if (!this.velocity)
+            return;
+        if (this.config.decayMs <= 0) {
+            this.stop();
+            return;
+        }
+        const dt = Math.max(0, now - this.stamp);
+        if (!dt)
+            return;
+        this.stamp = now;
+        // decayMs is the time until 10% of the release velocity remains.
+        const tau = this.config.decayMs / Math.LN10;
+        const friction = Math.exp(-dt / tau);
+        const travel = (tau * (1 - friction)) / 1000;
+        const velocity = this.velocity;
+        const next = {
+            ...current,
+            lat: clamp(current.lat + velocity.lat * travel, -89.99, 89.99),
+            lng: current.lng + velocity.lng * travel
+        };
+        if (Math.abs(next.lat) >= 89.99)
+            velocity.lat = 0;
+        velocity.lng *= friction;
+        velocity.lat *= friction;
+        if (Math.hypot(velocity.lng, velocity.lat) < current.fov * 0.008)
+            this.stop();
+        return next;
+    }
+}
+
 const sides = ['f', 'b', 'l', 'r', 'u', 'd'];
 const latLngToPos = (lat, lng) => {
     const phi = MathUtils.degToRad(90 - lat);
@@ -28849,11 +28979,33 @@ function tilesFor(level, { tileSize, size }, bounds) {
 const normLng = (lng) => ((lng % 360) + 360) % 360;
 const normLat = (lat) => MathUtils.clamp(lat, -90, 90);
 
+const releaseConfirmationMs = 50;
 class Controls {
+    setMouseMode(mode) {
+        if (mode !== 'classic' && mode !== 'inertia')
+            throw new TypeError('Expected "classic" or "inertia"');
+        const direct = mode === 'inertia';
+        if (direct !== this.motion.config.direct)
+            this.setDrag({ ...this.motion.config, direct });
+    }
+    setDrag(settings) {
+        if ([...this.pointers.values()].some(p => p.pointerType === 'mouse'))
+            this.reset();
+        else if (settings.direct !== this.motion.config.direct) {
+            this.motion.stop();
+            // Drop residual classic panning without interrupting zoom, touch or explicit tweens.
+            this.target.lng = this.lng;
+            this.target.lat = this.lat;
+        }
+        else if (settings.decayMs <= 0)
+            this.motion.stop();
+        this.motion.config = { ...settings };
+    }
     constructor(camera, canvas, tweens) {
         this.camera = camera;
         this.canvas = canvas;
         this.tweens = tweens;
+        this.motion = new DragMotion();
         this.tween = true;
         this.fovMax = controls.fovMax;
         this.fovMin = controls.fovMin;
@@ -28866,56 +29018,55 @@ class Controls {
         this.moved = false;
         this.listeners = new AbortController();
         this.down = (e) => {
+            if (this.captureLossTimer !== undefined)
+                this.reset();
             if (e.button !== 0 || this.pointers.size >= 2)
                 return;
             e.preventDefault();
+            this.motion.stop();
             this.canvas.setPointerCapture(e.pointerId);
-            this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
             this.target = this.current();
             this.tweens.cancel(this);
             this.moved = this.pointers.size > 1;
             this.rebase();
+            if (!this.moved && this.useMouseMotion(e.pointerType))
+                this.motion.sample(performance.now(), this.start);
         };
         this.move = (e) => {
             if (!this.pointers.has(e.pointerId))
                 return;
+            // A mouse can report the released buttons before pointerup reaches us.
+            if (e.pointerType === 'mouse' && e.buttons === 0)
+                return this.finish(e, false);
+            if (this.captureLossTimer !== undefined)
+                return this.cancel(e);
             if (e.pointerType === 'mouse' && !(e.buttons & 1))
                 return this.cancel(e);
-            this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-            const [a, b] = this.pointers.values();
-            if (b) {
-                const distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
-                this.target.fov = MathUtils.clamp(this.start.fov * this.distance / distance, this.fovMin, this.fovMax);
-            }
-            else {
-                const dx = this.anchor.x - a.x, dy = a.y - this.anchor.y;
-                if (!this.moved && Math.hypot(dx, dy) < 3)
-                    return;
-                this.moved = true;
-                const scale = this.start.fov * controls.moveFactor / Math.max(1, this.canvas.clientWidth);
-                this.target.lng = this.start.lng + dx * scale;
-                this.target.lat = normLat(this.start.lat + dy * scale);
-            }
-            if (!this.tween || e.pointerType !== 'mouse')
-                this.apply(1);
+            this.moveTo(e, performance.now());
         };
         this.up = (e) => {
-            if (!this.pointers.has(e.pointerId))
+            this.finish(e, true);
+        };
+        this.lostCapture = (e) => {
+            const pointer = this.pointers.get(e.pointerId);
+            if (!pointer)
                 return;
-            const click = !this.moved && e.button === 0 &&
-                Math.hypot(e.clientX - this.anchor.x, e.clientY - this.anchor.y) < 3;
+            // A mouse release may arrive as loss -> hover (buttons=0) -> up.
+            // Keep the samples only until hover/up confirms release. Never fling
+            // on capture loss alone, or use its coordinates as a final movement.
+            if (this.useMouseMotion(pointer.pointerType) && e.buttons === 0 && this.moved &&
+                this.pointers.size === 1) {
+                this.captureLossTimer ?? (this.captureLossTimer = setTimeout(() => this.cancel(e), releaseConfirmationMs));
+                return;
+            }
             this.cancel(e);
-            if (click)
-                this.canvas.dispatchEvent(new CustomEvent('panoClick', { detail: e }));
         };
         this.cancel = (e) => {
-            if (!this.pointers.delete(e.pointerId))
+            if (!this.pointers.has(e.pointerId))
                 return;
-            if (this.canvas.hasPointerCapture(e.pointerId))
-                this.canvas.releasePointerCapture(e.pointerId);
-            this.moved = true;
-            if (this.isInteracting)
-                this.rebase();
+            this.motion.stop();
+            this.releasePointer(e);
         };
         this.contextMenu = (event) => {
             // A native menu can consume pointerup in WebKit. Leave ordinary right clicks alone.
@@ -28925,6 +29076,8 @@ class Controls {
             this.reset();
         };
         this.reset = () => {
+            this.clearCaptureLoss();
+            this.motion.stop();
             for (const id of this.pointers.keys()) {
                 if (this.canvas.hasPointerCapture(id))
                     this.canvas.releasePointerCapture(id);
@@ -28935,6 +29088,9 @@ class Controls {
         this.wheel = (e) => {
             e.preventDefault();
             e.stopPropagation();
+            if (!e.deltaY)
+                return;
+            this.motion.stop();
             this.tweens.cancel(this);
             const units = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.canvas.clientHeight : 1;
             const factor = Math.exp(MathUtils.clamp(e.deltaY * units / 1000, -2, 2));
@@ -28950,15 +29106,21 @@ class Controls {
         canvas.addEventListener('pointerup', this.up, options);
         canvas.addEventListener('pointercancel', this.cancel, options);
         canvas.addEventListener('contextmenu', this.contextMenu, options);
-        canvas.addEventListener('lostpointercapture', this.cancel, options);
+        canvas.addEventListener('lostpointercapture', this.lostCapture, options);
         canvas.addEventListener('wheel', this.wheel, { ...options, passive: false });
         window.addEventListener('blur', this.reset, options);
+        document.addEventListener('visibilitychange', () => { if (document.hidden)
+            this.reset(); }, options);
         camera.lookAt(this.lat, this.lng);
     }
     get isInteracting() { return this.pointers.size > 0; }
+    useMouseMotion(pointerType) {
+        return pointerType === 'mouse' && this.tween && this.motion.config.direct;
+    }
     current() { return { lat: this.lat, lng: this.lng, fov: this.fov }; }
     position() { return { lat: this.lat, lng: normLng(this.lng), fov: this.fov }; }
     setTween(enabled) {
+        this.motion.stop();
         this.tween = enabled;
         this.target = this.current();
     }
@@ -28966,6 +29128,7 @@ class Controls {
         const { lat = this.lat, lng = this.lng, fov = this.fov } = view;
         if (![lat, lng, fov].every(Number.isFinite))
             throw new RangeError('View fields must be finite');
+        this.motion.stop();
         this.tweens.cancel(this);
         this.target = {
             lat: normLat(lat),
@@ -28995,9 +29158,14 @@ class Controls {
         const handle = this.tweens.start(this, 'view', {
             from, to, duration, delay, easing, onComplete, onCancel,
             update: frame => {
+                // Zero-duration jobs may complete before start() returns.
+                if (!duration && !delay)
+                    this.motion.stop();
                 // Keep the manual target synchronized, including after a resize or interruption.
                 this.target = {
-                    lat: normLat(frame.lat), lng: normLng(frame.lng),
+                    lat: normLat(frame.lat),
+                    // Use the requested endpoint to avoid rounding drift from shortest-arc arithmetic.
+                    lng: normLng(frame.lng === to.lng ? lng : frame.lng),
                     fov: MathUtils.clamp(frame.fov, this.fovMin, this.fovMax)
                 };
                 this.apply(1);
@@ -29006,8 +29174,10 @@ class Controls {
             }
         });
         // Discard any remaining exponential motion, even during the initial delay.
-        if (handle.state === 'running')
+        if (handle.state === 'running') {
+            this.motion.stop();
             this.target = this.current();
+        }
         return handle;
     }
     rebase() {
@@ -29016,8 +29186,94 @@ class Controls {
         this.anchor = a;
         this.distance = b ? Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) : 0;
     }
+    dragTo(view, time = performance.now()) {
+        this.target = { ...this.current(), ...view };
+        this.apply(1);
+        this.motion.sample(time, this.current());
+    }
+    releaseDrag(pointerType, time = performance.now()) {
+        const pause = this.motion.release(time, this.fov);
+        this.canvas.dispatchEvent(new CustomEvent('dragRelease', {
+            detail: { pointerType, pause, speed: this.motion.speed }
+        }));
+    }
+    moveTo(e, time) {
+        this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
+        const [a, b] = this.pointers.values();
+        if (b) {
+            const distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+            this.target.fov = MathUtils.clamp(this.start.fov * this.distance / distance, this.fovMin, this.fovMax);
+        }
+        else {
+            const dx = this.anchor.x - a.x, dy = a.y - this.anchor.y;
+            if (!this.moved && Math.hypot(dx, dy) < 3)
+                return;
+            this.moved = true;
+            if (this.useMouseMotion(e.pointerType)) {
+                const view = trackPoint(this.start, this.anchor, a, this.canvas.getBoundingClientRect(), this.motion.config.gain);
+                this.dragTo(view, time);
+                return;
+            }
+            const scale = this.start.fov * controls.moveFactor / Math.max(1, this.canvas.clientWidth);
+            this.target.lng = this.start.lng + dx * scale;
+            this.target.lat = normLat(this.start.lat + dy * scale);
+        }
+        if (!this.tween || e.pointerType !== 'mouse')
+            this.apply(1);
+    }
+    finish(e, explicitUp) {
+        const prev = this.pointers.get(e.pointerId);
+        if (!prev)
+            return;
+        const time = performance.now();
+        const primary = !explicitUp || e.button === 0 || (e.pointerType === 'mouse' && e.button === -1);
+        const single = primary && this.pointers.size === 1 && this.useMouseMotion(prev.pointerType);
+        // Some browsers report the final displacement only on pointerup. A
+        // buttons=0 fallback can be a later hover, so never use its position.
+        if (single && explicitUp && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) >= 2)
+            this.moveTo(e, time);
+        const click = explicitUp && !this.moved && e.button === 0 &&
+            Math.hypot(e.clientX - this.anchor.x, e.clientY - this.anchor.y) < 3;
+        const fling = this.moved && single;
+        this.releasePointer(e);
+        if (fling)
+            this.releaseDrag(e.pointerType, time);
+        else
+            this.motion.stop();
+        if (click)
+            this.canvas.dispatchEvent(new CustomEvent('panoClick', { detail: e }));
+    }
+    clearCaptureLoss() {
+        if (this.captureLossTimer === undefined)
+            return;
+        clearTimeout(this.captureLossTimer);
+        this.captureLossTimer = undefined;
+    }
+    releasePointer(e) {
+        if (!this.pointers.delete(e.pointerId))
+            return;
+        this.clearCaptureLoss();
+        if (this.canvas.hasPointerCapture(e.pointerId))
+            this.canvas.releasePointerCapture(e.pointerId);
+        this.moved = true;
+        if (this.isInteracting)
+            this.rebase();
+    }
+    stopDrag() {
+        if (this.isInteracting)
+            this.reset();
+        else
+            this.motion.stop();
+    }
     tick(delta) {
-        if (this.tween)
+        if (this.motion.moving && !this.isInteracting) {
+            const view = this.motion.advance(performance.now(), this.current());
+            if (view) {
+                this.target = view;
+                this.apply(1);
+            }
+        }
+        else if (this.tween)
             this.apply(1 - Math.exp(-9 * delta));
     }
     apply(alpha) {
@@ -29827,6 +30083,7 @@ class Avansel {
                     this.overlay.clear();
                 }
                 this.pano?.dispose();
+                this.controls.stopDrag();
                 this.pano = next;
                 this.pending = undefined;
                 this.scene.add(next.get());
@@ -29948,6 +30205,10 @@ class Avansel {
     multires(levels, source) {
         return this.load(hooks => new Multires(levels, source, this.controls, hooks));
     }
+    setMouseMode(mode) {
+        this.controls.setMouseMode(mode);
+        return this;
+    }
     withTween(enabled) {
         this.controls.setTween(enabled);
         return this;
@@ -29963,6 +30224,7 @@ class Avansel {
         return this;
     }
     stop() {
+        this.controls.stopDrag();
         this.loop.stop();
         this.tweens.cancel();
     }
