@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Add optional continuous panorama rotation with adjustable speed, direction, easing, delay and idle resume.
+- Let manual input and camera animations take control immediately. Respect reduced motion and suspend motion while hidden.
+- Support pause, resume, graceful stop and restart across scene loads. Expose typed controls and rotation status.
+
 ## 0.4.0
 
 - Choose classic mouse smoothing from 0.3.2 or the default inertia mode with `setMouseMode('classic' | 'inertia')`.

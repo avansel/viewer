@@ -122,3 +122,43 @@ describe('camera animation', () => {
     expect(setAnimationLoop).toHaveBeenLastCalledWith(null)
   })
 })
+
+it('freezes auto-rotation across visibility and render loop changes without a catch-up turn', () => {
+  vi.stubGlobal('window', new EventTarget())
+  const doc = Object.assign(new EventTarget(), {hidden:false})
+  vi.stubGlobal('document', doc)
+  const setAnimationLoop = vi.fn()
+  const canvas = Object.assign(new EventTarget(), {style:{},clientWidth:400,clientHeight:300}) as HTMLCanvasElement
+  const camera = new Camera(canvas)
+  const group = new Tweens()
+  const controls = new Controls(camera, canvas, group)
+  const loop = new Loop(camera, {get:()=>({})} as Scene,
+    {get:()=>({render:vi.fn(), setAnimationLoop})} as unknown as Renderer)
+  try {
+    controls.auto.set({enabled:true,delay:0,accelerationDuration:0})
+    controls.auto.loaded()
+    loop.updatable.push(controls, group)
+    loop.start()
+    const frame = setAnimationLoop.mock.calls[0][0]
+    frame(0)
+    frame(100)
+    expect(controls.position().lng).toBeCloseTo(90.3)
+    doc.hidden = true
+    doc.dispatchEvent(new Event('visibilitychange'))
+    frame(10000)
+    expect(controls.auto.status(loop.suspended).state).toBe('paused')
+    doc.hidden = false
+    doc.dispatchEvent(new Event('visibilitychange'))
+    frame(12000)
+    expect(controls.position().lng).toBeCloseTo(90.3)
+    loop.stop()
+    loop.start()
+    frame(20000)
+    frame(20100)
+    expect(controls.position().lng).toBeCloseTo(90.6)
+  } finally {
+    loop.stop()
+    controls.destroy()
+    vi.unstubAllGlobals()
+  }
+})

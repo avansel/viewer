@@ -1,4 +1,5 @@
 import { DragMotion, trackPoint, type DragSettings } from './DragMotion'
+import { AutoRotate } from './AutoRotate'
 import { MathUtils } from 'three'
 import Camera from '../components/Camera'
 import { normLng, normLat } from '../components/utils'
@@ -12,6 +13,8 @@ const releaseConfirmationMs = 50
 
 export default class Controls {
   readonly motion = new DragMotion()
+  readonly auto = new AutoRotate()
+  private viewJob?: TweenHandle
 
   setMouseMode(mode: MouseMode) {
     if (mode !== 'classic' && mode !== 'inertia') throw new TypeError('Expected "classic" or "inertia"')
@@ -56,6 +59,14 @@ export default class Controls {
     canvas.addEventListener('contextmenu', this.contextMenu, options)
     canvas.addEventListener('lostpointercapture', this.lostCapture, options)
     canvas.addEventListener('wheel', this.wheel, { ...options, passive: false })
+    canvas.addEventListener('hotspotClick', this.auto.interrupt, options)
+    canvas.addEventListener('polygonClick', this.auto.interrupt, options)
+    const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    if (preference) {
+      const sync = () => this.auto.reducedMotion(preference.matches)
+      sync()
+      preference.addEventListener?.('change', sync, options)
+    }
     window.addEventListener('blur', this.reset, options)
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.reset() }, options)
     camera.lookAt(this.lat, this.lng)
@@ -77,6 +88,7 @@ export default class Controls {
   setView(view: Partial<CameraPosition>, smooth = false) {
     const {lat = this.lat, lng = this.lng, fov = this.fov} = view
     if (![lat,lng,fov].every(Number.isFinite)) throw new RangeError('View fields must be finite')
+    this.auto.interrupt()
     this.motion.stop()
     this.tweens.cancel(this)
     this.target = {
@@ -104,7 +116,10 @@ export default class Controls {
       from, to, duration, delay, easing, onComplete, onCancel,
       update: frame => {
         // Zero-duration jobs may complete before start() returns.
-        if (!duration && !delay) this.motion.stop()
+        if (!duration && !delay) {
+          this.auto.interrupt()
+          this.motion.stop()
+        }
         // Keep the manual target synchronized, including after a resize or interruption.
         this.target = {
           lat: normLat(frame.lat),
@@ -118,6 +133,8 @@ export default class Controls {
     })
     // Discard any remaining exponential motion, even during the initial delay.
     if (handle.state === 'running') {
+      this.auto.interrupt()
+      this.viewJob = handle
       this.motion.stop()
       this.target = this.current()
     }
@@ -135,6 +152,7 @@ export default class Controls {
     if (this.captureLossTimer !== undefined) this.reset()
     if (e.button !== 0 || this.pointers.size >= 2) return
     e.preventDefault()
+    this.auto.interrupt()
     this.motion.stop()
     this.canvas.setPointerCapture(e.pointerId)
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType })
@@ -272,6 +290,7 @@ export default class Controls {
     e.preventDefault()
     e.stopPropagation()
     if (!e.deltaY) return
+    this.auto.interrupt()
     this.motion.stop()
     this.tweens.cancel(this)
     const units = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.canvas.clientHeight : 1
@@ -284,7 +303,19 @@ export default class Controls {
     if (this.motion.moving && !this.isInteracting) {
       const view = this.motion.advance(performance.now(),this.current())
       if(view){ this.target = view; this.apply(1) }
-    } else if (this.tween) this.apply(1 - Math.exp(-9 * delta))
+      return
+    }
+    if (this.target.lng !== this.lng || this.target.lat !== this.lat || this.target.fov !== this.fov) {
+      if (this.tween) this.apply(1 - Math.exp(-9 * delta))
+      return
+    }
+    // Idle time excludes gestures, inertia, manual smoothing and camera tweens.
+    if (this.isInteracting || this.viewJob?.state === 'running' || this.viewJob?.state === 'paused') return
+    const degrees = this.auto.advance(delta)
+    if (degrees) {
+      this.target.lng = normLng(this.lng + degrees)
+      this.apply(1)
+    }
   }
 
   private apply(alpha: number) {
@@ -312,6 +343,7 @@ export default class Controls {
   }
 
   destroy() {
+    this.auto.destroy()
     this.listeners.abort()
     this.reset()
   }

@@ -28760,6 +28760,7 @@ class Renderer {
 }
 
 class Loop {
+    get suspended() { return !this.running || document.hidden; }
     constructor(camera, scene, renderer) {
         this.camera = camera;
         this.scene = scene;
@@ -28943,6 +28944,422 @@ class DragMotion {
     }
 }
 
+const reverse = (easeIn) => t => 1 - easeIn(1 - t);
+const symmetric = (easeIn) => t => t < .5 ? easeIn(2 * t) / 2 : 1 - easeIn(2 - 2 * t) / 2;
+const easeInQuad = t => t * t;
+const easeInCubic = t => t * t * t;
+const easeInSine = t => t === 1 ? 1 : 1 - Math.cos(t * Math.PI / 2);
+const easeInExpo = t => t === 0 ? 0 : 2 ** (10 * (t - 1));
+const easings = Object.freeze({
+    linear: (t) => t,
+    easeInQuad, easeOutQuad: reverse(easeInQuad), easeInOutQuad: symmetric(easeInQuad),
+    easeInCubic, easeOutCubic: reverse(easeInCubic), easeInOutCubic: symmetric(easeInCubic),
+    easeInSine, easeOutSine: reverse(easeInSine), easeInOutSine: symmetric(easeInSine),
+    easeInExpo, easeOutExpo: reverse(easeInExpo), easeInOutExpo: symmetric(easeInExpo)
+});
+
+function seconds(value) {
+    if (!Number.isFinite(value) || value < 0)
+        throw new RangeError('Expected finite nonnegative seconds');
+}
+function checkFrame(value, keys) {
+    if (keys === undefined) {
+        if (Number.isFinite(value))
+            return;
+    }
+    else if (value && typeof value === 'object' && !Array.isArray(value) &&
+        keys.length && Object.keys(value).length === keys.length &&
+        keys.every(key => Object.prototype.hasOwnProperty.call(value, key) && Number.isFinite(value[key])))
+        return;
+    throw new TypeError('Expected finite numbers or matching nonempty numeric records');
+}
+function interpolation(from, to, keys) {
+    const mix = (a, b, t) => a === b ? a : a * (1 - t) + b * t;
+    if (!keys)
+        return (t) => mix(from, to, t);
+    const start = from, end = to;
+    return (t) => Object.fromEntries(keys.map(key => [key, mix(start[key], end[key], t)]));
+}
+// A retained terminal handle must not retain its target, callbacks or the viewer.
+class Handle {
+    get state() { return this.status; }
+    constructor(job) {
+        this.job = job;
+        this.status = job ? 'running' : 'cancelled';
+    }
+    pause() { if (this.status === 'running')
+        this.status = 'paused'; }
+    resume() { if (this.status === 'paused')
+        this.status = 'running'; }
+    cancel() { this.end(false); }
+    end(completed) {
+        const job = this.job;
+        if (!job)
+            return;
+        this.job = undefined;
+        this.status = completed ? 'completed' : 'cancelled';
+        try {
+            job.finish(completed);
+        }
+        catch (error) {
+            report(error);
+        }
+    }
+    tick(delta) {
+        if (this.status !== 'running')
+            return;
+        try {
+            if (this.job?.advance(delta))
+                this.end(true);
+        }
+        catch (error) {
+            this.cancel();
+            report(error);
+        }
+    }
+}
+// A user callback must not stop the renderer or other channels.
+function report(error) {
+    if (typeof globalThis.reportError === 'function')
+        globalThis.reportError(error);
+    else
+        console.error(error);
+}
+class Tweens {
+    constructor() {
+        this.active = new Set();
+    }
+    start(target, channel, options) {
+        const { duration, delay = 0, easing = 'linear', interpolate, update, onComplete, onCancel } = options;
+        seconds(duration);
+        seconds(delay);
+        if (!target || typeof target !== 'object' || typeof channel !== 'string' || !channel.trim())
+            throw new TypeError('A target object and channel name are required');
+        if (typeof update !== 'function' || [interpolate, onComplete, onCancel].some(fn => fn !== undefined && typeof fn !== 'function'))
+            throw new TypeError('Invalid tween callback');
+        if (typeof easing !== 'function' && (typeof easing !== 'string' ||
+            !Object.prototype.hasOwnProperty.call(easings, easing)))
+            throw new TypeError('Unknown easing');
+        const ease = typeof easing === 'function' ? easing : easings[easing];
+        const keys = typeof options.from === 'number' ? undefined : Object.keys(options.from);
+        checkFrame(options.from, keys);
+        checkFrame(options.to, keys);
+        const copy = (value) => typeof value === 'number' ? value : { ...value };
+        const from = copy(options.from), to = copy(options.to);
+        const sample = interpolation(from, to, keys);
+        // Never let cleanup callbacks reintroduce a writer for a removed target.
+        if (this.cancelling?.(target, channel))
+            return new Handle();
+        let elapsed = 0, rounding = 0;
+        const handle = new Handle({
+            target, channel,
+            advance: delta => {
+                // Compensated summation keeps long, high refresh-rate runs on time.
+                const step = delta - rounding;
+                const next = elapsed + step;
+                rounding = (next - elapsed) - step;
+                elapsed = next;
+                const tolerance = Number.EPSILON * 16 * elapsed;
+                if (elapsed + tolerance < delay)
+                    return false;
+                const time = Math.max(0, elapsed - delay);
+                const done = time + tolerance >= duration;
+                let value;
+                if (done || time === 0)
+                    value = copy(done ? to : from);
+                else {
+                    const progress = ease(time / duration);
+                    if (!Number.isFinite(progress))
+                        throw new RangeError('Easing must return a finite number');
+                    value = interpolate ? interpolate(copy(from), copy(to), progress) : sample(progress);
+                    checkFrame(value, keys);
+                }
+                if (handle.state === 'running')
+                    update(value);
+                return done;
+            },
+            finish: completed => {
+                this.active.delete(handle);
+                if (completed)
+                    onComplete?.();
+                else
+                    onCancel?.();
+            }
+        });
+        const previous = [...this.active].find(h => h.job?.target === target && h.job.channel === channel);
+        this.active.add(handle);
+        previous?.cancel();
+        if (!duration && !delay)
+            handle.tick(0);
+        return handle;
+    }
+    cancel(target, channel) {
+        const previous = this.cancelling;
+        const matches = (owner, name) => (target === undefined || target === owner) && (channel === undefined || name === channel);
+        this.cancelling = (owner, name) => matches(owner, name) || previous?.(owner, name);
+        try {
+            for (const handle of [...this.active]) {
+                const job = handle.job;
+                if (job && matches(job.target, job.channel))
+                    handle.cancel();
+            }
+        }
+        finally {
+            this.cancelling = previous;
+        }
+    }
+    tick(delta) {
+        seconds(delta);
+        if (!this.active.size || !delta)
+            return;
+        // A callback can start, cancel or replace another tween during this frame.
+        for (const handle of [...this.active])
+            handle.tick(delta);
+    }
+}
+
+const defaults = {
+    enabled: false, delay: 3, speed: 3, direction: 'right',
+    accelerationDuration: 2, accelerationEasing: 'easeInOutCubic',
+    resumeAfterInteraction: true, resumeDelay: 5,
+    decelerationDuration: 1, decelerationEasing: 'easeOutCubic',
+    allowReducedMotion: false
+};
+function configure(current, patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch))
+        throw new TypeError('Expected auto-rotation options');
+    const next = { ...current, ...patch };
+    for (const key of Object.keys(patch)) {
+        if (!Object.hasOwnProperty.call(defaults, key))
+            throw new TypeError('Unknown auto-rotation option ' + key);
+        const value = next[key];
+        if (key === 'direction') {
+            if (value !== 'left' && value !== 'right')
+                throw new TypeError('Expected left or right');
+        }
+        else if (key.endsWith('Easing')) {
+            if (typeof value !== 'function' && !(typeof value === 'string' && Object.hasOwnProperty.call(easings, value)))
+                throw new TypeError('Invalid ' + key);
+        }
+        else if (typeof defaults[key] === 'boolean') {
+            if (typeof value !== 'boolean')
+                throw new TypeError('Invalid ' + key);
+        }
+        else if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+            throw new RangeError(key + ' must be finite and nonnegative');
+        }
+    }
+    return next;
+}
+// The viewer loop supplies the only clock. A scoped Tween group lets us advance
+// just the velocity envelope in small steps, without ticking user jobs twice.
+class AutoRotate {
+    constructor() {
+        this.ramp = new Tweens();
+        this.settings = { ...defaults };
+        this.phase = 'disabled';
+        this.velocity = 0;
+        this.remaining = 0;
+        this.ready = false;
+        this.reduced = false;
+        this.held = false;
+        this.interrupted = false;
+        this.destroyed = false;
+        this.interrupt = () => {
+            if (this.phase === 'disabled')
+                return;
+            this.interrupted = this.ready && this.settings.enabled;
+            this.wait(this.interrupted ? this.settings.resumeDelay : this.settings.delay);
+        };
+    }
+    get blocked() { return this.reduced && !this.settings.allowReducedMotion; }
+    get target() { return this.settings.speed * (this.settings.direction === 'left' ? -1 : 1); }
+    status(suspended = false) {
+        const { enabled } = this.settings;
+        const paused = this.held || this.blocked || suspended || (this.phase === 'rotating' && !this.velocity) ||
+            (this.interrupted && !this.settings.resumeAfterInteraction);
+        const state = paused && this.phase !== 'disabled' ? 'paused' : this.phase;
+        return {
+            enabled, state, reducedMotion: this.reduced,
+            running: state === 'accelerating' || state === 'rotating' || state === 'decelerating',
+            velocity: state === 'paused' ? 0 : this.velocity,
+            remainingDelay: this.phase === 'waiting' ? this.remaining : 0
+        };
+    }
+    reset() {
+        this.job?.cancel();
+        this.job = undefined;
+        this.velocity = 0;
+        this.remaining = 0;
+        this.phase = 'disabled';
+    }
+    wait(seconds) {
+        this.reset();
+        if (!this.settings.enabled)
+            return;
+        this.phase = 'waiting';
+        this.remaining = seconds;
+    }
+    // Called on request, including retries. A failed load never re-arms the clock.
+    loading() {
+        this.ready = false;
+        this.interrupted = false;
+        this.wait(this.settings.delay);
+    }
+    loaded() {
+        this.ready = true;
+        this.interrupted = false;
+        this.wait(this.settings.delay);
+    }
+    failed() {
+        this.ready = false;
+        this.reset();
+        if (this.settings.enabled)
+            this.phase = 'paused';
+    }
+    reducedMotion(reduce) {
+        if (reduce === this.reduced)
+            return;
+        this.reduced = reduce;
+        if (this.blocked)
+            this.wait(this.interrupted ? this.settings.resumeDelay : this.settings.delay);
+    }
+    set(options) {
+        if (this.destroyed)
+            throw new Error('Viewer has been destroyed');
+        const patch = typeof options === 'boolean' ? { enabled: options } : options;
+        const old = this.settings;
+        const next = configure(old, patch);
+        this.settings = next;
+        if (patch.enabled === false) {
+            if (old.enabled)
+                this.stop();
+            return;
+        }
+        if (!next.enabled)
+            return;
+        if (this.blocked && old.allowReducedMotion) {
+            this.wait(this.interrupted ? next.resumeDelay : next.delay);
+        }
+        else if (!old.enabled) {
+            this.interrupted = false;
+            this.wait(next.delay);
+        }
+        else if (this.phase === 'paused') {
+            return;
+        }
+        else if (this.phase === 'waiting') {
+            if (this.interrupted && old.resumeDelay !== next.resumeDelay)
+                this.remaining = next.resumeDelay;
+            if (!this.interrupted && old.delay !== next.delay)
+                this.remaining = next.delay;
+        }
+        else if (old.speed !== next.speed || old.direction !== next.direction ||
+            (this.phase === 'accelerating' && (old.accelerationDuration !== next.accelerationDuration ||
+                old.accelerationEasing !== next.accelerationEasing))) {
+            this.transition(false);
+        }
+    }
+    start() {
+        if (this.destroyed)
+            throw new Error('Viewer has been destroyed');
+        this.settings.enabled = true;
+        this.held = this.interrupted = false;
+        if (!this.ready || this.blocked)
+            this.wait(this.settings.delay);
+        else if (this.phase === 'decelerating')
+            this.transition(false);
+        else if (this.phase !== 'rotating' && this.phase !== 'accelerating')
+            this.wait(0);
+    }
+    stop() {
+        if (this.phase === 'decelerating')
+            return;
+        this.settings.enabled = false;
+        const brake = !this.held && !this.blocked && this.velocity !== 0;
+        this.held = this.interrupted = false;
+        if (brake)
+            this.transition(true);
+        else
+            this.reset();
+    }
+    pause() {
+        if (this.settings.enabled)
+            this.held = true;
+        else
+            this.reset();
+    }
+    resume() {
+        if (!this.settings.enabled)
+            return;
+        const manuallyPaused = this.held;
+        this.held = false;
+        if (this.interrupted && (!manuallyPaused || !this.settings.resumeAfterInteraction)) {
+            this.interrupted = false;
+            this.wait(0);
+        }
+    }
+    transition(stopping) {
+        const s = this.settings;
+        const duration = stopping ? s.decelerationDuration : s.accelerationDuration;
+        const easing = stopping ? s.decelerationEasing : s.accelerationEasing;
+        const to = stopping ? 0 : this.target;
+        this.phase = stopping ? 'decelerating' : 'accelerating';
+        this.remaining = duration;
+        this.job = this.ramp.start(this, 'velocity', {
+            from: this.velocity, to, duration,
+            easing: typeof easing === 'function' ? t => {
+                const fraction = easing(t);
+                if (!Number.isFinite(fraction))
+                    throw new RangeError('Invalid auto-rotation easing result');
+                return Math.min(1, Math.max(0, fraction));
+            } : easing,
+            update: value => { this.velocity = value; },
+            onComplete: () => { this.phase = stopping ? 'disabled' : 'rotating'; }
+        });
+    }
+    // Return signed degrees. Split frames at delay/ramp boundaries so a partial
+    // frame never counts as a full frame at cruising speed.
+    advance(delta) {
+        if (!this.ready || this.held || this.blocked || this.phase === 'disabled' ||
+            (this.interrupted && !this.settings.resumeAfterInteraction))
+            return 0;
+        if (this.phase === 'waiting') {
+            const elapsed = Math.min(delta, this.remaining);
+            this.remaining -= elapsed;
+            if (this.remaining > 1e-10)
+                return 0;
+            delta -= elapsed;
+            this.interrupted = false;
+            this.transition(false);
+        }
+        let distance = 0;
+        while (delta > 0 && this.job?.state === 'running') {
+            const dt = Math.min(delta, this.remaining || delta, 1 / 120);
+            const before = this.velocity;
+            const job = this.job;
+            this.ramp.tick(dt);
+            if (job !== this.job)
+                return 0;
+            if (job.state === 'cancelled') {
+                this.settings.enabled = false;
+                this.reset();
+                return 0;
+            }
+            distance += (before / 2 + this.velocity / 2) * dt;
+            this.remaining = Math.max(0, this.remaining - dt);
+            delta -= dt;
+        }
+        return distance + this.velocity * delta;
+    }
+    destroy() {
+        this.destroyed = true;
+        this.settings.enabled = false;
+        this.ready = false;
+        this.reset();
+    }
+}
+
 const sides = ['f', 'b', 'l', 'r', 'u', 'd'];
 const latLngToPos = (lat, lng) => {
     const phi = MathUtils.degToRad(90 - lat);
@@ -29004,6 +29421,7 @@ class Controls {
         this.canvas = canvas;
         this.tweens = tweens;
         this.motion = new DragMotion();
+        this.auto = new AutoRotate();
         this.tween = true;
         this.fovMax = controls.fovMax;
         this.fovMin = controls.fovMin;
@@ -29021,6 +29439,7 @@ class Controls {
             if (e.button !== 0 || this.pointers.size >= 2)
                 return;
             e.preventDefault();
+            this.auto.interrupt();
             this.motion.stop();
             this.canvas.setPointerCapture(e.pointerId);
             this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
@@ -29088,6 +29507,7 @@ class Controls {
             e.stopPropagation();
             if (!e.deltaY)
                 return;
+            this.auto.interrupt();
             this.motion.stop();
             this.tweens.cancel(this);
             const units = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.canvas.clientHeight : 1;
@@ -29106,6 +29526,14 @@ class Controls {
         canvas.addEventListener('contextmenu', this.contextMenu, options);
         canvas.addEventListener('lostpointercapture', this.lostCapture, options);
         canvas.addEventListener('wheel', this.wheel, { ...options, passive: false });
+        canvas.addEventListener('hotspotClick', this.auto.interrupt, options);
+        canvas.addEventListener('polygonClick', this.auto.interrupt, options);
+        const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+        if (preference) {
+            const sync = () => this.auto.reducedMotion(preference.matches);
+            sync();
+            preference.addEventListener?.('change', sync, options);
+        }
         window.addEventListener('blur', this.reset, options);
         document.addEventListener('visibilitychange', () => { if (document.hidden)
             this.reset(); }, options);
@@ -29126,6 +29554,7 @@ class Controls {
         const { lat = this.lat, lng = this.lng, fov = this.fov } = view;
         if (![lat, lng, fov].every(Number.isFinite))
             throw new RangeError('View fields must be finite');
+        this.auto.interrupt();
         this.motion.stop();
         this.tweens.cancel(this);
         this.target = {
@@ -29157,8 +29586,10 @@ class Controls {
             from, to, duration, delay, easing, onComplete, onCancel,
             update: frame => {
                 // Zero-duration jobs may complete before start() returns.
-                if (!duration && !delay)
+                if (!duration && !delay) {
+                    this.auto.interrupt();
                     this.motion.stop();
+                }
                 // Keep the manual target synchronized, including after a resize or interruption.
                 this.target = {
                     lat: normLat(frame.lat),
@@ -29173,6 +29604,8 @@ class Controls {
         });
         // Discard any remaining exponential motion, even during the initial delay.
         if (handle.state === 'running') {
+            this.auto.interrupt();
+            this.viewJob = handle;
             this.motion.stop();
             this.target = this.current();
         }
@@ -29270,9 +29703,21 @@ class Controls {
                 this.target = view;
                 this.apply(1);
             }
+            return;
         }
-        else if (this.tween)
-            this.apply(1 - Math.exp(-9 * delta));
+        if (this.target.lng !== this.lng || this.target.lat !== this.lat || this.target.fov !== this.fov) {
+            if (this.tween)
+                this.apply(1 - Math.exp(-9 * delta));
+            return;
+        }
+        // Idle time excludes gestures, inertia, manual smoothing and camera tweens.
+        if (this.isInteracting || this.viewJob?.state === 'running' || this.viewJob?.state === 'paused')
+            return;
+        const degrees = this.auto.advance(delta);
+        if (degrees) {
+            this.target.lng = normLng(this.lng + degrees);
+            this.apply(1);
+        }
     }
     apply(alpha) {
         const approach = (from, to) => alpha === 1 || Math.abs(to - from) < Math.max(1e-9, this.fov / 10000) ? to : from + (to - from) * alpha;
@@ -29299,6 +29744,7 @@ class Controls {
         }
     }
     destroy() {
+        this.auto.destroy();
         this.listeners.abort();
         this.reset();
     }
@@ -29861,180 +30307,6 @@ function sceneMap(scenes) {
     return map;
 }
 
-const reverse = (easeIn) => t => 1 - easeIn(1 - t);
-const symmetric = (easeIn) => t => t < .5 ? easeIn(2 * t) / 2 : 1 - easeIn(2 - 2 * t) / 2;
-const easeInQuad = t => t * t;
-const easeInCubic = t => t * t * t;
-const easeInSine = t => t === 1 ? 1 : 1 - Math.cos(t * Math.PI / 2);
-const easeInExpo = t => t === 0 ? 0 : 2 ** (10 * (t - 1));
-const easings = Object.freeze({
-    linear: (t) => t,
-    easeInQuad, easeOutQuad: reverse(easeInQuad), easeInOutQuad: symmetric(easeInQuad),
-    easeInCubic, easeOutCubic: reverse(easeInCubic), easeInOutCubic: symmetric(easeInCubic),
-    easeInSine, easeOutSine: reverse(easeInSine), easeInOutSine: symmetric(easeInSine),
-    easeInExpo, easeOutExpo: reverse(easeInExpo), easeInOutExpo: symmetric(easeInExpo)
-});
-
-function seconds(value) {
-    if (!Number.isFinite(value) || value < 0)
-        throw new RangeError('Expected finite nonnegative seconds');
-}
-function checkFrame(value, keys) {
-    if (keys === undefined) {
-        if (Number.isFinite(value))
-            return;
-    }
-    else if (value && typeof value === 'object' && !Array.isArray(value) &&
-        keys.length && Object.keys(value).length === keys.length &&
-        keys.every(key => Object.prototype.hasOwnProperty.call(value, key) && Number.isFinite(value[key])))
-        return;
-    throw new TypeError('Expected finite numbers or matching nonempty numeric records');
-}
-function interpolation(from, to, keys) {
-    const mix = (a, b, t) => a === b ? a : a * (1 - t) + b * t;
-    if (!keys)
-        return (t) => mix(from, to, t);
-    const start = from, end = to;
-    return (t) => Object.fromEntries(keys.map(key => [key, mix(start[key], end[key], t)]));
-}
-// A retained terminal handle must not retain its target, callbacks or the viewer.
-class Handle {
-    get state() { return this.status; }
-    constructor(job) {
-        this.job = job;
-        this.status = job ? 'running' : 'cancelled';
-    }
-    pause() { if (this.status === 'running')
-        this.status = 'paused'; }
-    resume() { if (this.status === 'paused')
-        this.status = 'running'; }
-    cancel() { this.end(false); }
-    end(completed) {
-        const job = this.job;
-        if (!job)
-            return;
-        this.job = undefined;
-        this.status = completed ? 'completed' : 'cancelled';
-        try {
-            job.finish(completed);
-        }
-        catch (error) {
-            report(error);
-        }
-    }
-    tick(delta) {
-        if (this.status !== 'running')
-            return;
-        try {
-            if (this.job?.advance(delta))
-                this.end(true);
-        }
-        catch (error) {
-            this.cancel();
-            report(error);
-        }
-    }
-}
-// A user callback must not stop the renderer or other channels.
-function report(error) {
-    if (typeof globalThis.reportError === 'function')
-        globalThis.reportError(error);
-    else
-        console.error(error);
-}
-class Tweens {
-    constructor() {
-        this.active = new Set();
-    }
-    start(target, channel, options) {
-        const { duration, delay = 0, easing = 'linear', interpolate, update, onComplete, onCancel } = options;
-        seconds(duration);
-        seconds(delay);
-        if (!target || typeof target !== 'object' || typeof channel !== 'string' || !channel.trim())
-            throw new TypeError('A target object and channel name are required');
-        if (typeof update !== 'function' || [interpolate, onComplete, onCancel].some(fn => fn !== undefined && typeof fn !== 'function'))
-            throw new TypeError('Invalid tween callback');
-        if (typeof easing !== 'function' && (typeof easing !== 'string' ||
-            !Object.prototype.hasOwnProperty.call(easings, easing)))
-            throw new TypeError('Unknown easing');
-        const ease = typeof easing === 'function' ? easing : easings[easing];
-        const keys = typeof options.from === 'number' ? undefined : Object.keys(options.from);
-        checkFrame(options.from, keys);
-        checkFrame(options.to, keys);
-        const copy = (value) => typeof value === 'number' ? value : { ...value };
-        const from = copy(options.from), to = copy(options.to);
-        const sample = interpolation(from, to, keys);
-        // Never let cleanup callbacks reintroduce a writer for a removed target.
-        if (this.cancelling?.(target, channel))
-            return new Handle();
-        let elapsed = 0, rounding = 0;
-        const handle = new Handle({
-            target, channel,
-            advance: delta => {
-                // Compensated summation keeps long, high refresh-rate runs on time.
-                const step = delta - rounding;
-                const next = elapsed + step;
-                rounding = (next - elapsed) - step;
-                elapsed = next;
-                const tolerance = Number.EPSILON * 16 * elapsed;
-                if (elapsed + tolerance < delay)
-                    return false;
-                const time = Math.max(0, elapsed - delay);
-                const done = time + tolerance >= duration;
-                let value;
-                if (done || time === 0)
-                    value = copy(done ? to : from);
-                else {
-                    const progress = ease(time / duration);
-                    if (!Number.isFinite(progress))
-                        throw new RangeError('Easing must return a finite number');
-                    value = interpolate ? interpolate(copy(from), copy(to), progress) : sample(progress);
-                    checkFrame(value, keys);
-                }
-                if (handle.state === 'running')
-                    update(value);
-                return done;
-            },
-            finish: completed => {
-                this.active.delete(handle);
-                if (completed)
-                    onComplete?.();
-                else
-                    onCancel?.();
-            }
-        });
-        const previous = [...this.active].find(h => h.job?.target === target && h.job.channel === channel);
-        this.active.add(handle);
-        previous?.cancel();
-        if (!duration && !delay)
-            handle.tick(0);
-        return handle;
-    }
-    cancel(target, channel) {
-        const previous = this.cancelling;
-        const matches = (owner, name) => (target === undefined || target === owner) && (channel === undefined || name === channel);
-        this.cancelling = (owner, name) => matches(owner, name) || previous?.(owner, name);
-        try {
-            for (const handle of [...this.active]) {
-                const job = handle.job;
-                if (job && matches(job.target, job.channel))
-                    handle.cancel();
-            }
-        }
-        finally {
-            this.cancelling = previous;
-        }
-    }
-    tick(delta) {
-        seconds(delta);
-        if (!this.active.size || !delta)
-            return;
-        // A callback can start, cancel or replace another tween during this frame.
-        for (const handle of [...this.active])
-            handle.tick(delta);
-    }
-}
-
 class Avansel {
     constructor(container) {
         this.container = container;
@@ -30069,6 +30341,7 @@ class Avansel {
         this.pending = undefined;
         this.lastRequest = () => this.load(make, scene, catalog);
         const requestId = ++this.sequence;
+        this.controls.auto.loading();
         const next = make({
             ready: () => {
                 if (next !== this.pending)
@@ -30103,10 +30376,14 @@ class Avansel {
                     this.canvas.dispatchEvent(new CustomEvent('sceneChanged', {
                         detail: { previous, id: this.sceneId, requestId }
                     }));
+                if (requestId !== this.sequence || this.destroyed)
+                    return;
+                this.controls.auto.loaded();
                 this.canvas.dispatchEvent(new CustomEvent('panoLoad', { detail: { requestId, sceneId: scene?.id ?? null } }));
             },
             error: (url, fatal) => {
                 if (fatal && next === this.pending) {
+                    this.controls.auto.failed();
                     next.dispose();
                     this.pending = undefined;
                 }
@@ -30207,6 +30484,15 @@ class Avansel {
         this.controls.setMouseMode(mode);
         return this;
     }
+    setAutoRotate(options) {
+        this.controls.auto.set(options);
+        return this;
+    }
+    startAutoRotate() { this.controls.auto.start(); return this; }
+    stopAutoRotate() { this.controls.auto.stop(); return this; }
+    pauseAutoRotate() { this.controls.auto.pause(); return this; }
+    resumeAutoRotate() { this.controls.auto.resume(); return this; }
+    getAutoRotate() { return this.controls.auto.status(this.loop.suspended); }
     withTween(enabled) {
         this.controls.setTween(enabled);
         return this;
