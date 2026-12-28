@@ -6,6 +6,14 @@ A JavaScript viewer for 360° photographs and virtual tours. Start with an equir
 
 [API reference](https://avansel.github.io/api/) · [Gyroscope](https://avansel.github.io/examples/gyroscope/) · [Navigation and transitions](https://avansel.github.io/examples/navigation/) · [Auto-rotate](https://avansel.github.io/examples/auto-rotate/) · [Tween animations](https://avansel.github.io/examples/tweens/)
 
+## Walk through Poznań
+
+[Open the four-scene example](https://avansel.github.io/examples/tour/) or [start on Plac Wolności](https://avansel.com/t/dd1b0fed-297b-5253-b3b4-03cd2fad01ec?scene=01a2b9a8-9f6b-7595-b470-967050b0550a&lang=en) in the published tour. Select **Fontanna Wolności** on the wooden walkway. Turn around after the step to see the way back. [Compare arrival modes](https://avansel.github.io/examples/navigation/) and [run the two-scene HTML example](https://avansel.github.io/documentation/#navigation).
+
+[![Plac Wolności and the fountain walkway in Poznań](https://avansel.github.io/assets/previews/square.jpg)](https://avansel.github.io/examples/navigation/)
+
+For Studio instructions without JavaScript, see [English](https://avansel.com/en/help) · [Русский](https://avansel.com/ru/help). Photographs © Roman Grinev. Use your own photographs in your project.
+
 ## Quick start
 
 Install the [0.7.0 release](https://github.com/avansel/viewer/releases/tag/v0.7.0) from GitHub.
@@ -24,10 +32,35 @@ Give the container a height. The viewer resizes with its container.
 import { Avansel } from 'avansel'
 
 const viewer = new Avansel(document.querySelector('#pano'))
-viewer.sphere('/images/overlook.jpg').start()
+viewer.setView({ lat: 5, lng: 273.5, fov: 71 })
+  .sphere('https://avansel.github.io/assets/images/poznan/avenue.jpg')
+  .start()
 ```
 
 See the [quick start for browsers](https://avansel.github.io/documentation/#start-here), [mouse modes](https://avansel.github.io/documentation/#mouse) and [release checklist](CONTRIBUTING.md).
+
+### Pair two hotspots
+
+With the viewer above, replace the single sphere with two scenes. The angles are local to each panorama. Match each marker to the return marker in the other scene.
+
+```js
+const images = 'https://avansel.github.io/assets/images/poznan/'
+viewer.setScenes([
+  { id:'square', type:'sphere', source:images+'square.jpg', northLng:83.1,
+    view:{lat:6,lng:174,fov:70},
+    hotspots:[{id:'path', label:'Fontanna Wolności', target:'fountain',
+      lat:-2.38, lng:173.12, reverseHotspotId:'return'}] },
+  { id:'fountain', type:'sphere', source:images+'fountain.jpg', northLng:123.1,
+    view:{lat:9,lng:223,fov:88},
+    hotspots:[{id:'return', label:'Plac Wolności', target:'square',
+      lat:-5.01, lng:33.08, reverseHotspotId:'path'}] }
+], {
+  navigation: 'walkthrough',
+  transition: { type: 'walk-in', duration: 0.9 }
+}).start()
+```
+
+`walkthrough` points the camera 180° away from the return marker. In this example the arrival longitude is 33.08° + 180° = 213.08°. The separate `walk-in` setting animates the step. For the more distant Stary Rynek the [full scene list](https://github.com/avansel/avansel.github.io/blob/main/source/_assets/js/poznan.js) uses a 0.6 second crossfade. The sample reference angles align the walkway approximately. They are optional for a paired walk.
 
 ## Development
 
