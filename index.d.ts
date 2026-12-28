@@ -4,7 +4,12 @@ export interface Level { tileSize: number; size: number; fallback?: boolean }
 export type TileResolver = (side: string, level: number, x: number, y: number) => string
 export type TileSource = string | (() => TileResolver)
 export type Direction = Pick<CameraPosition, 'lat' | 'lng'>
-export interface SphereOptions { align?: 'legacy' | 'center'; yawOffset?: number }
+export interface SphereOptions {
+  align?: 'legacy' | 'center'
+  yawOffset?: number
+  /** Optional fixed minimum vertical field of view in degrees (0.0055–130). Defaults to a resolution-based limit. */
+  minFov?: number
+}
 export type GyroscopeState = 'unsupported' | 'permission-required' | 'disabled' | 'requesting' |
   'starting' | 'active' | 'paused' | 'denied' | 'error'
 export interface GyroscopeOptions {

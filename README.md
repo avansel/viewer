@@ -16,10 +16,10 @@ For Studio instructions without JavaScript, see [English](https://avansel.com/en
 
 ## Quick start
 
-Install the [0.7.0 release](https://github.com/avansel/viewer/releases/tag/v0.7.0) from GitHub.
+Install the [0.8.0 release](https://github.com/avansel/viewer/releases/tag/v0.8.0) from GitHub.
 
 ```sh
-npm install https://github.com/avansel/viewer/releases/download/v0.7.0/avansel-0.7.0.tgz
+npm install https://github.com/avansel/viewer/releases/download/v0.8.0/avansel-0.8.0.tgz
 ```
 
 Give the container a height. The viewer resizes with its container.
@@ -33,9 +33,11 @@ import { Avansel } from 'avansel'
 
 const viewer = new Avansel(document.querySelector('#pano'))
 viewer.setView({ lat: 5, lng: 273.5, fov: 71 })
-  .sphere('https://avansel.github.io/assets/images/poznan/avenue.jpg')
+  .sphere('https://avansel.github.io/assets/images/poznan/avenue.jpg', { minFov: 12 })
   .start()
 ```
+
+A smaller vertical field of view means a closer look. Set `minFov` to give phones, wide screens and embeds the same zoom limit. Leave it out for the automatic limit based on the image and the canvas width. The same vertical angle can show more of the scene on the sides of a wide screen.
 
 See the [quick start for browsers](https://avansel.github.io/documentation/#start-here), [mouse modes](https://avansel.github.io/documentation/#mouse) and [release checklist](CONTRIBUTING.md).
 
@@ -46,11 +48,11 @@ With the viewer above, replace the single sphere with two scenes. The angles are
 ```js
 const images = 'https://avansel.github.io/assets/images/poznan/'
 viewer.setScenes([
-  { id:'square', type:'sphere', source:images+'square.jpg', northLng:83.1,
+  { id:'square', type:'sphere', options:{minFov:12}, source:images+'square.jpg', northLng:83.1,
     view:{lat:6,lng:174,fov:70},
     hotspots:[{id:'path', label:'Fontanna Wolności', target:'fountain',
       lat:-2.38, lng:173.12, reverseHotspotId:'return'}] },
-  { id:'fountain', type:'sphere', source:images+'fountain.jpg', northLng:123.1,
+  { id:'fountain', type:'sphere', options:{minFov:12}, source:images+'fountain.jpg', northLng:123.1,
     view:{lat:9,lng:223,fov:88},
     hotspots:[{id:'return', label:'Plac Wolności', target:'square',
       lat:-5.01, lng:33.08, reverseHotspotId:'path'}] }

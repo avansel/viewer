@@ -248,6 +248,32 @@ for (const engine of engines) {
       return [host.childElementCount,active.state,pending.state]
     }),[0,'cancelled','cancelled'])
     await navigation(p)
+    // The same saved angle must work before any interaction on a wide screen.
+    await p.evaluate(async () => {
+      const {Avansel} = await import('/build/avansel.js')
+      host.style.width = '1624px'
+      window.v = new Avansel(host).withTween(false).start()
+      v.setScenes([
+        {id:'auto', type:'sphere', source:first, view:{fov:27}},
+        {id:'detail', type:'sphere', source:first, view:{fov:27}, options:{minFov:12}}
+      ],'detail')
+    })
+    await until(()=>v.getSceneId()==='detail')
+    assert.equal(await p.evaluate(()=>v.getView().fov),27)
+    assert.equal(await p.evaluate(()=>v.setView({fov:1}).getView().fov),12)
+    await p.evaluate(()=>{v.goToScene('auto')})
+    await until(()=>v.getSceneId()==='auto')
+    assert.equal(await p.evaluate(()=>v.getView().fov),70)
+    await p.evaluate(()=>{host.style.width='320px'; v.goToScene('detail')})
+    await until(()=>v.getSceneId()==='detail')
+    assert.equal(await p.evaluate(()=>v.getView().fov),27)
+    await assert.rejects(p.evaluate(()=>{v.sphere(first,{minFov:-1})}),/minFov/)
+    await p.evaluate(()=>new Promise(done=>{
+      v.canvas.addEventListener('panoLoad',()=>done(),{once:true})
+      v.sphere(first,{minFov:36})
+    }))
+    assert.equal(await p.evaluate(()=>v.getView().fov),36)
+    await p.evaluate(()=>v.destroy())
     console.log(engine.name(),'heading, walkthrough, transitions, sensor replay and cleanup passed')
     await p.close()
     const touch = await browser.newPage({viewport:{width:390,height:844},hasTouch:true})

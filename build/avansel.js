@@ -30062,6 +30062,16 @@ class Scene {
     }
 }
 
+// Snapshot and validate before starting a load, including scenes not yet visited.
+function sphereOptions(options = {}) {
+    const { minFov, yawOffset } = options;
+    if (minFov !== undefined &&
+        (!Number.isFinite(minFov) || minFov < controls.fovMin || minFov > controls.fovMax))
+        throw new RangeError('minFov must be between ' + controls.fovMin + ' and ' + controls.fovMax + ' degrees');
+    if (yawOffset !== undefined && !Number.isFinite(yawOffset))
+        throw new RangeError('yawOffset must be finite');
+    return { ...options };
+}
 class Sphere {
     constructor(source, controls, hooks, options) {
         this.controls = controls;
@@ -30071,8 +30081,7 @@ class Sphere {
         const map = new Texture();
         this.instance = new Mesh(geometry, new MeshBasicMaterial({ map }));
         const offset = options.yawOffset ?? 0;
-        if (!Number.isFinite(offset))
-            throw new RangeError('yawOffset must be finite');
+        this.minimum = options.minFov;
         this.instance.rotation.y = ((options.align === 'center' ? 90 : 0) + offset) * Math.PI / 180;
         this.image.crossOrigin = 'anonymous';
         this.image.onload = () => {
@@ -30085,6 +30094,8 @@ class Sphere {
         this.image.src = source;
     }
     minFov() {
+        if (this.minimum !== undefined)
+            return this.minimum;
         const width = Math.max(1, this.controls.canvas.clientWidth);
         return Math.min(70, width * 360 / (this.image.naturalWidth * pano.pixelZoom));
     }
@@ -30647,7 +30658,10 @@ function sceneMap(scenes) {
         const polygons = (scene.polygons ?? []).map(copyPolygon);
         if (new Set(polygons.map(p => p.id)).size !== polygons.length)
             throw new Error('Duplicate polygon id');
-        map.set(scene.id, { ...scene, view: { ...scene.view }, hotspots, polygons });
+        const copy = { ...scene, view: { ...scene.view }, hotspots, polygons };
+        if (copy.type === 'sphere' && copy.options)
+            copy.options = sphereOptions(copy.options);
+        map.set(scene.id, copy);
     }
     for (const scene of map.values())
         for (const marker of [...scene.hotspots, ...scene.polygons]) {
@@ -31012,7 +31026,8 @@ class Avansel {
     sphere(source, options = {}) {
         if (!source)
             throw new TypeError('A panorama URL is required');
-        return this.load(hooks => new Sphere(source, this.controls, hooks, options));
+        const snapshot = sphereOptions(options);
+        return this.load(hooks => new Sphere(source, this.controls, hooks, snapshot));
     }
     multires(levels, source) {
         return this.load(hooks => new Multires(levels, source, this.controls, hooks));

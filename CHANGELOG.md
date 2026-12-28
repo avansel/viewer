@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0
+
+- Set an optional `minFov` in degrees for a sphere or a tour scene to keep a saved zoom level across screen sizes. Omit it to keep the automatic limit. Tiled panoramas retain their existing zoom rules.
+- Validate the limit and copy sphere options before loading a photograph or replacing a tour. See the [camera example](https://avansel.github.io/documentation/#zoom).
+
 ## 0.7.0
 
 - Use the latest valid device orientation directly on the next rendered frame. Calibration uses the first sample even when several arrive before rendering. Call `enableGyroscope({smoothing: 0.085})` to restore the previous filter.
