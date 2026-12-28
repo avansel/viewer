@@ -1,4 +1,4 @@
-import { sphereOptions } from './pano/Sphere'
+import { sphereOptions, zoomOptions } from './pano/Sphere'
 import { copyLink } from './navigation'
 import { copyPolygon } from './hotspot/polygon'
 import type { SceneSpec } from '../Types'
@@ -25,6 +25,7 @@ export function sceneMap(scenes: SceneSpec[]) {
     if (new Set(polygons.map(p => p.id)).size !== polygons.length) throw new Error('Duplicate polygon id')
     const copy = {...scene,view:{...scene.view},hotspots,polygons}
     if (copy.type === 'sphere' && copy.options) copy.options = sphereOptions(copy.options)
+    if (copy.type === 'multires' && copy.options) copy.options = zoomOptions(copy.options)
     map.set(scene.id,copy)
   }
   for (const scene of map.values()) for (const marker of [...scene.hotspots, ...scene.polygons]) {

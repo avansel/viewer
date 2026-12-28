@@ -4,7 +4,7 @@ import Controls from './systems/Controls'
 import Resizer from './systems/Resizer'
 import Camera from './components/Camera'
 import Scene from './components/Scene'
-import Sphere, { sphereOptions } from './components/pano/Sphere'
+import Sphere, { sphereOptions, zoomOptions } from './components/pano/Sphere'
 import { Multires } from './components/pano/Multires'
 import type Pano from './components/pano/Pano'
 import { screenToView, viewToScreen } from './components/projection'
@@ -13,7 +13,7 @@ import { sceneMap } from './components/tour'
 import { resolveArrival, copyLink, transitionOptions } from './components/navigation'
 import { SceneTransition, capture } from './systems/SceneTransition'
 import type { Arrival, GyroscopeOptions, LinkOptions, TourOptions, TransitionOptions } from '../../index'
-import type { SceneSpec, Hotspot, Polygon, CameraPosition, Direction, SphereOptions, Level, LoadHooks, TileSource } from './Types'
+import type { SceneSpec, Hotspot, Polygon, CameraPosition, Direction, ZoomOptions, SphereOptions, Level, LoadHooks, TileSource } from './Types'
 import { Tweens } from './systems/Tweens'
 import type { AutoRotateOptions, MouseMode, TweenOptions, TweenValue, ViewAnimationOptions } from '../../index'
 
@@ -173,7 +173,7 @@ export class Avansel {
     }
     return this.load(hooks => scene.type === 'sphere'
       ? new Sphere(scene.source, this.controls, hooks, scene.options ?? {})
-      : new Multires(scene.levels, scene.source, this.controls, hooks), scene, catalog, {defaults, arrival, effect})
+      : new Multires(scene.levels, scene.source, this.controls, hooks, scene.options?.minFov), scene, catalog, {defaults, arrival, effect})
   }
 
   addHotspot(marker: Hotspot) {
@@ -243,8 +243,9 @@ export class Avansel {
     return this.load(hooks => new Sphere(source, this.controls, hooks, snapshot))
   }
 
-  multires(levels: Level[], source: TileSource) {
-    return this.load(hooks => new Multires(levels, source, this.controls, hooks))
+  multires(levels: Level[], source: TileSource, options: ZoomOptions = {}) {
+    const { minFov } = zoomOptions(options)
+    return this.load(hooks => new Multires(levels, source, this.controls, hooks, minFov))
   }
 
   setMouseMode(mode: MouseMode) {

@@ -30065,11 +30065,15 @@ class Scene {
 }
 
 // Snapshot and validate before starting a load, including scenes not yet visited.
-function sphereOptions(options = {}) {
-    const { minFov, yawOffset } = options;
+function zoomOptions({ minFov } = {}) {
     if (minFov !== undefined &&
         (!Number.isFinite(minFov) || minFov < controls.fovMin || minFov > controls.fovMax))
         throw new RangeError('minFov must be between ' + controls.fovMin + ' and ' + controls.fovMax + ' degrees');
+    return minFov === undefined ? {} : { minFov };
+}
+function sphereOptions(options = {}) {
+    zoomOptions(options);
+    const { yawOffset } = options;
     if (yawOffset !== undefined && !Number.isFinite(yawOffset))
         throw new RangeError('yawOffset must be finite');
     return { ...options };
@@ -30207,9 +30211,10 @@ class Tile extends Mesh {
 
 const whole = { x: { min: 0, max: 1 }, y: { min: 0, max: 1 } };
 class Multires {
-    constructor(levels, source, controls, hooks) {
+    constructor(levels, source, controls, hooks, minimum) {
         this.controls = controls;
         this.hooks = hooks;
+        this.minimum = minimum;
         this.instance = new Group();
         this.faces = new Map();
         this.ready = false;
@@ -30290,6 +30295,8 @@ class Multires {
     }
     get() { return this.instance; }
     minFov() {
+        if (this.minimum !== undefined)
+            return this.minimum;
         const { size } = this.levels[this.levels.length - 1];
         return Math.min(70, Math.max(1, this.controls.canvas.clientHeight) * 100 / (size * .9 * pano.pixelZoom));
     }
@@ -30663,6 +30670,8 @@ function sceneMap(scenes) {
         const copy = { ...scene, view: { ...scene.view }, hotspots, polygons };
         if (copy.type === 'sphere' && copy.options)
             copy.options = sphereOptions(copy.options);
+        if (copy.type === 'multires' && copy.options)
+            copy.options = zoomOptions(copy.options);
         map.set(scene.id, copy);
     }
     for (const scene of map.values())
@@ -30967,7 +30976,7 @@ class Avansel {
         }
         return this.load(hooks => scene.type === 'sphere'
             ? new Sphere(scene.source, this.controls, hooks, scene.options ?? {})
-            : new Multires(scene.levels, scene.source, this.controls, hooks), scene, catalog, { defaults, arrival, effect });
+            : new Multires(scene.levels, scene.source, this.controls, hooks, scene.options?.minFov), scene, catalog, { defaults, arrival, effect });
     }
     addHotspot(marker) {
         if (marker.target && !this.catalog.has(marker.target))
@@ -31031,8 +31040,9 @@ class Avansel {
         const snapshot = sphereOptions(options);
         return this.load(hooks => new Sphere(source, this.controls, hooks, snapshot));
     }
-    multires(levels, source) {
-        return this.load(hooks => new Multires(levels, source, this.controls, hooks));
+    multires(levels, source, options = {}) {
+        const { minFov } = zoomOptions(options);
+        return this.load(hooks => new Multires(levels, source, this.controls, hooks, minFov));
     }
     setMouseMode(mode) {
         this.controls.setMouseMode(mode);

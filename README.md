@@ -16,10 +16,10 @@ For Studio instructions without JavaScript, see [English](https://avansel.com/en
 
 ## Quick start
 
-Install the [0.8.0 release](https://github.com/avansel/viewer/releases/tag/v0.8.0) from GitHub.
+Install the [0.9.0 release](https://github.com/avansel/viewer/releases/tag/v0.9.0) from GitHub.
 
 ```sh
-npm install https://github.com/avansel/viewer/releases/download/v0.8.0/avansel-0.8.0.tgz
+npm install https://github.com/avansel/viewer/releases/download/v0.9.0/avansel-0.9.0.tgz
 ```
 
 Give the container a height. The viewer resizes with its container.
@@ -37,7 +37,7 @@ viewer.setView({ lat: 5, lng: 273.5, fov: 71 })
   .start()
 ```
 
-A smaller vertical field of view means a closer look. Set `minFov` to give phones, wide screens and embeds the same zoom limit. Leave it out for the automatic limit based on the image and the canvas width. The same vertical angle can show more of the scene on the sides of a wide screen.
+A smaller vertical field of view means a closer look. Set `minFov` to give phones, wide screens and embeds the same zoom limit. Leave it out for the automatic limit based on the image and the canvas width. Use `viewer.multires(levels, source, {minFov:12})` or `options:{minFov:12}` on a tiled scene to keep that same limit. Without this option the tiled viewer uses the largest level and the canvas height. The same vertical angle can show more of the scene on the sides of a wide screen.
 
 See the [quick start for browsers](https://avansel.github.io/documentation/#start-here), [mouse modes](https://avansel.github.io/documentation/#mouse) and [release checklist](CONTRIBUTING.md).
 

@@ -255,12 +255,18 @@ for (const engine of engines) {
       window.v = new Avansel(host).withTween(false).start()
       v.setScenes([
         {id:'auto', type:'sphere', source:first, view:{fov:27}},
+        {id:'tiled', type:'multires', levels:fx.levels(2), source:fx.tiles, view:{fov:19}, options:{minFov:12}},
         {id:'detail', type:'sphere', source:first, view:{fov:27}, options:{minFov:12}}
       ],'detail')
     })
     await until(()=>v.getSceneId()==='detail')
     assert.equal(await p.evaluate(()=>v.getView().fov),27)
     assert.equal(await p.evaluate(()=>v.setView({fov:1}).getView().fov),12)
+    await p.evaluate(()=>{v.goToScene('tiled')})
+    await until(()=>v.getSceneId()==='tiled')
+    assert.equal(await p.evaluate(()=>v.getView().fov),19)
+    assert.equal(await p.evaluate(()=>v.setView({fov:1}).getView().fov),12)
+    await assert.rejects(p.evaluate(()=>{v.multires(fx.levels(2),fx.tiles,{minFov:131})}),/minFov/)
     await p.evaluate(()=>{v.goToScene('auto')})
     await until(()=>v.getSceneId()==='auto')
     assert.equal(await p.evaluate(()=>v.getView().fov),70)
@@ -273,6 +279,11 @@ for (const engine of engines) {
       v.sphere(first,{minFov:36})
     }))
     assert.equal(await p.evaluate(()=>v.getView().fov),36)
+    await p.evaluate(()=>new Promise(done=>{
+      v.canvas.addEventListener('panoLoad',()=>done(),{once:true})
+      v.multires(fx.levels(2),fx.tiles,{minFov:39})
+    }))
+    assert.equal(await p.evaluate(()=>v.getView().fov),39)
     await p.evaluate(()=>v.destroy())
     console.log(engine.name(),'heading, walkthrough, transitions, sensor replay and cleanup passed')
     await p.close()

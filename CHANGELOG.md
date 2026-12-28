@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0
+
+- Set `minFov` on tiled scenes or as an option to `multires` to keep the same zoom when moving between spheres and tiled panoramas. The default still depends on the largest face and the canvas height.
+- Validate tiled limits before a scene transition and keep a snapshot of each limit for retries.
+
 ## 0.8.0
 
 - Set an optional `minFov` in degrees for a sphere or a tour scene to keep a saved zoom level across screen sizes. Omit it to keep the automatic limit. Tiled panoramas retain their existing zoom rules.
