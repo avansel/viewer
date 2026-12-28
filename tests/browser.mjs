@@ -1,3 +1,4 @@
+import { mouseHover } from './mouse-hover.mjs'
 import { strict as assert } from 'node:assert'
 import { resolve } from 'node:path'
 import { chromium, firefox, webkit } from 'playwright'
@@ -238,6 +239,8 @@ for (const engine of engines) {
     await until(()=>v.getSceneId()==='two')
     assert.equal(await p.locator('.avansel-polygon').count(),0)
     assert.equal(await p.evaluate(()=>count.polygonClick),2)
+    await mouseHover(p)
+    console.log(engine.name(), 'hover offset, projections, reduced motion, drag and scene changes passed')
     await autoRotate(p)
     console.log(engine.name(), 'automatic rotation, interruptions, scene change and reduced motion passed')
     assert.deepEqual(await p.evaluate(()=>{

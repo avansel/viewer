@@ -16,10 +16,10 @@ For Studio instructions without JavaScript, see [English](https://avansel.com/en
 
 ## Quick start
 
-Install the [0.9.0 release](https://github.com/avansel/viewer/releases/tag/v0.9.0) from GitHub.
+Install the [0.10.0 release](https://github.com/avansel/viewer/releases/tag/v0.10.0) from GitHub.
 
 ```sh
-npm install https://github.com/avansel/viewer/releases/download/v0.9.0/avansel-0.9.0.tgz
+npm install https://github.com/avansel/viewer/releases/download/v0.10.0/avansel-0.10.0.tgz
 ```
 
 Give the container a height. The viewer resizes with its container.
@@ -87,3 +87,11 @@ Open [the local demo](http://127.0.0.1:3000). The four panels use locally genera
 [Changelog](CHANGELOG.md) · [Issues](https://github.com/avansel/viewer/issues) · [Discussions](https://github.com/avansel/viewer/discussions) · [MIT license](LICENSE)
 
 Partners include [Avansel](https://www.avansel.com/) and [Grinev Studio](https://grinev.studio/). For private security reports, email [Roman Grinev](mailto:roman@grinev.studio).
+
+## Mouse hover
+
+Try [mouse hover on a panorama](https://avansel.github.io/examples/mouse-hover/).
+Use `viewer.setMouseHover({enabled:true, maxAngle:2, smoothing:0.18})` for a small
+camera turn towards the pointer. The image moves in the opposite direction.
+The offset is temporary and excluded from `getView()`. It is off by default
+and respects reduced motion. Use `viewer.setMouseHover(false)` to disable it.

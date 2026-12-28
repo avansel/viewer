@@ -28944,6 +28944,64 @@ class DragMotion {
     }
 }
 
+// A temporary projection offset. The base camera pose, manual motion and
+// auto-rotation never integrate this displacement.
+class MouseHover {
+    constructor() {
+        this.settings = { enabled: false, maxAngle: 2, smoothing: .18 };
+        this.x = 0;
+        this.y = 0;
+        this.lng = 0;
+        this.lat = 0;
+        this.reduced = false;
+        this.leave = () => { this.x = this.y = 0; };
+    }
+    get enabled() { return this.settings.enabled && !this.reduced; }
+    set(options) {
+        const patch = typeof options === 'boolean' ? { enabled: options } : options;
+        if (!patch || typeof patch !== 'object' || Array.isArray(patch))
+            throw new TypeError('Expected mouse hover options');
+        const next = { ...this.settings, ...patch };
+        for (const key of Object.keys(patch)) {
+            if (!Object.hasOwnProperty.call(this.settings, key))
+                throw new TypeError('Unknown mouse hover option ' + key);
+        }
+        if (typeof next.enabled !== 'boolean')
+            throw new TypeError('Expected a boolean for enabled');
+        if (!Number.isFinite(next.maxAngle) || next.maxAngle < 0 || next.maxAngle > 15)
+            throw new RangeError('maxAngle must be between 0 and 15 degrees');
+        if (!Number.isFinite(next.smoothing) || next.smoothing < 0)
+            throw new RangeError('smoothing must be finite and nonnegative');
+        this.settings = next;
+    }
+    point(clientX, clientY, rect) {
+        if (!this.enabled || !rect.width || !rect.height)
+            return;
+        this.x = MathUtils.clamp(2 * (clientX - rect.left) / rect.width - 1, -1, 1);
+        this.y = MathUtils.clamp(1 - 2 * (clientY - rect.top) / rect.height, -1, 1);
+    }
+    reset() {
+        this.leave();
+        const changed = !!(this.lng || this.lat);
+        this.lng = this.lat = 0;
+        return changed;
+    }
+    advance(delta, fov) {
+        if (!this.enabled)
+            return this.reset();
+        const { maxAngle, smoothing } = this.settings;
+        const limit = Math.min(maxAngle, fov * .08);
+        const alpha = smoothing ? 1 - Math.exp(-delta / smoothing) : 1;
+        const approach = (a, b) => alpha === 1 || Math.abs(b - a) < .0001 ? b : a + (b - a) * alpha;
+        const lng = approach(this.lng, this.x * limit);
+        const lat = approach(this.lat, this.y * limit);
+        const changed = this.lng !== lng || this.lat !== lat;
+        this.lng = lng;
+        this.lat = lat;
+        return changed;
+    }
+}
+
 const sides = ['f', 'b', 'l', 'r', 'u', 'd'];
 const latLngToPos = (lat, lng) => {
     const phi = MathUtils.degToRad(90 - lat);
@@ -29612,6 +29670,20 @@ class AutoRotate {
 
 const releaseConfirmationMs = 50;
 class Controls {
+    setMouseHover(options) {
+        this.hover.set(options);
+        if (!this.hover.enabled)
+            this.clearHover();
+    }
+    orient() {
+        this.camera.lookAt(normLat(this.lat + this.hover.lat), this.lng + this.hover.lng);
+    }
+    clearHover() {
+        if (this.hover.reset()) {
+            this.orient();
+            this.canvas.dispatchEvent(new Event('viewChanged'));
+        }
+    }
     setMouseMode(mode) {
         if (mode !== 'classic' && mode !== 'inertia')
             throw new TypeError('Expected "classic" or "inertia"');
@@ -29637,6 +29709,7 @@ class Controls {
         this.canvas = canvas;
         this.tweens = tweens;
         this.motion = new DragMotion();
+        this.hover = new MouseHover();
         this.auto = new AutoRotate();
         this.transitioning = false;
         this.tween = true;
@@ -29658,6 +29731,10 @@ class Controls {
             e.preventDefault();
             this.auto.interrupt();
             this.motion.stop();
+            if (e.pointerType !== 'mouse')
+                this.clearHover();
+            else
+                this.hover.leave();
             this.canvas.setPointerCapture(e.pointerId);
             this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
             this.gyro.recenter();
@@ -29669,8 +29746,14 @@ class Controls {
                 this.motion.sample(performance.now(), this.start);
         };
         this.move = (e) => {
-            if (!this.pointers.has(e.pointerId))
+            if (!this.pointers.has(e.pointerId)) {
+                if (this.hover.enabled && e.pointerType === 'mouse' && !e.buttons && !this.isInteracting &&
+                    !this.transitioning && !this.gyro.active && !this.motion.moving &&
+                    this.viewJob?.state !== 'running' && this.viewJob?.state !== 'paused') {
+                    this.hover.point(e.clientX, e.clientY, this.canvas.getBoundingClientRect());
+                }
                 return;
+            }
             // A mouse can report the released buttons before pointerup reaches us.
             if (e.pointerType === 'mouse' && e.buttons === 0)
                 return this.finish(e, false);
@@ -29711,6 +29794,7 @@ class Controls {
             this.reset();
         };
         this.reset = () => {
+            this.clearHover();
             this.clearCaptureLoss();
             this.motion.stop();
             for (const id of this.pointers.keys()) {
@@ -29725,6 +29809,7 @@ class Controls {
             e.stopPropagation();
             if (!e.deltaY)
                 return;
+            this.hover.leave();
             this.auto.interrupt();
             this.motion.stop();
             this.tweens.cancel(this);
@@ -29735,6 +29820,7 @@ class Controls {
                 this.apply(1);
         };
         this.gyro = new Gyroscope(canvas, () => {
+            this.clearHover();
             this.auto.interrupt();
             this.motion.stop();
             this.target = this.current();
@@ -29745,6 +29831,9 @@ class Controls {
         canvas.style.userSelect = 'none';
         canvas.addEventListener('pointerdown', this.down, options);
         canvas.addEventListener('pointermove', this.move, options);
+        // Moving onto an overlay button must not make it retreat from the pointer.
+        const surface = canvas.parentElement ?? canvas;
+        surface.addEventListener('pointerleave', this.hover.leave, options);
         canvas.addEventListener('pointerup', this.up, options);
         canvas.addEventListener('pointercancel', this.cancel, options);
         canvas.addEventListener('contextmenu', this.contextMenu, options);
@@ -29754,7 +29843,12 @@ class Controls {
         canvas.addEventListener('polygonClick', this.auto.interrupt, options);
         const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
         if (preference) {
-            const sync = () => this.auto.reducedMotion(preference.matches);
+            const sync = () => {
+                this.auto.reducedMotion(preference.matches);
+                this.hover.reduced = preference.matches;
+                if (preference.matches)
+                    this.clearHover();
+            };
             sync();
             preference.addEventListener?.('change', sync, options);
         }
@@ -29778,6 +29872,7 @@ class Controls {
         const { lat = this.lat, lng = this.lng, fov = this.fov } = view;
         if (![lat, lng, fov].every(Number.isFinite))
             throw new RangeError('View fields must be finite');
+        this.clearHover();
         this.gyro.recenter();
         this.auto.interrupt();
         this.motion.stop();
@@ -29809,6 +29904,7 @@ class Controls {
             lng: longitude === 'direct' ? lng : from.lng + normLng(lng - from.lng + 180) - 180,
             fov: MathUtils.clamp(fov, this.fovMin, this.fovMax)
         };
+        this.clearHover();
         const handle = this.tweens.start(this, 'view', {
             from, to, duration, delay, easing, onComplete, onCancel,
             update: frame => {
@@ -29919,6 +30015,7 @@ class Controls {
             this.rebase();
     }
     stopDrag() {
+        this.clearHover();
         if (this.isInteracting)
             this.reset();
         else
@@ -29956,10 +30053,15 @@ class Controls {
         // Idle time excludes gestures, inertia, manual smoothing and camera tweens.
         if (this.gyro.active || this.isInteracting || this.viewJob?.state === 'running' || this.viewJob?.state === 'paused')
             return;
+        const changed = this.hover.advance(delta, this.fov);
         const degrees = this.auto.advance(delta);
         if (degrees) {
             this.target.lng = normLng(this.lng + degrees);
             this.apply(1);
+        }
+        else if (changed) {
+            this.orient();
+            this.canvas.dispatchEvent(new Event('viewChanged'));
         }
     }
     apply(alpha) {
@@ -29972,7 +30074,7 @@ class Controls {
         if (moved) {
             this.lng = lng;
             this.lat = lat;
-            this.camera.lookAt(lat, lng);
+            this.orient();
         }
         if (zoomed) {
             this.fov = fov;
@@ -31044,6 +31146,12 @@ class Avansel {
     }
     setMouseMode(mode) {
         this.controls.setMouseMode(mode);
+        return this;
+    }
+    setMouseHover(options) {
+        if (this.destroyed)
+            throw new Error('Viewer has been destroyed');
+        this.controls.setMouseHover(options);
         return this;
     }
     setAutoRotate(options) {

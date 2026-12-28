@@ -1,11 +1,12 @@
 import { DragMotion, trackPoint, type DragSettings } from './DragMotion'
+import { MouseHover } from './MouseHover'
 import { Gyroscope } from './Gyroscope'
 import { AutoRotate } from './AutoRotate'
 import { MathUtils } from 'three'
 import Camera from '../components/Camera'
 import { normLng, normLat } from '../components/utils'
 import { controls } from '../config.json'
-import type { MouseMode, ViewAnimationOptions, TweenHandle } from '../../../index'
+import type { MouseHoverOptions, MouseMode, ViewAnimationOptions, TweenHandle } from '../../../index'
 import type { Tweens } from './Tweens'
 import type { CameraPosition } from '../Types'
 
@@ -14,10 +15,27 @@ const releaseConfirmationMs = 50
 
 export default class Controls {
   readonly motion = new DragMotion()
+  private readonly hover = new MouseHover()
   readonly auto = new AutoRotate()
   readonly gyro: Gyroscope
   transitioning = false
   private viewJob?: TweenHandle
+
+  setMouseHover(options: boolean | MouseHoverOptions) {
+    this.hover.set(options)
+    if (!this.hover.enabled) this.clearHover()
+  }
+
+  private orient() {
+    this.camera.lookAt(normLat(this.lat + this.hover.lat), this.lng + this.hover.lng)
+  }
+
+  private clearHover() {
+    if (this.hover.reset()) {
+      this.orient()
+      this.canvas.dispatchEvent(new Event('viewChanged'))
+    }
+  }
 
   setMouseMode(mode: MouseMode) {
     if (mode !== 'classic' && mode !== 'inertia') throw new TypeError('Expected "classic" or "inertia"')
@@ -53,6 +71,7 @@ export default class Controls {
 
   constructor(public camera: Camera, public canvas: HTMLCanvasElement, private tweens: Tweens) {
     this.gyro = new Gyroscope(canvas, () => {
+      this.clearHover()
       this.auto.interrupt()
       this.motion.stop()
       this.target = this.current()
@@ -63,6 +82,9 @@ export default class Controls {
     canvas.style.userSelect = 'none'
     canvas.addEventListener('pointerdown', this.down, options)
     canvas.addEventListener('pointermove', this.move, options)
+    // Moving onto an overlay button must not make it retreat from the pointer.
+    const surface = canvas.parentElement ?? canvas
+    surface.addEventListener('pointerleave', this.hover.leave, options)
     canvas.addEventListener('pointerup', this.up, options)
     canvas.addEventListener('pointercancel', this.cancel, options)
     canvas.addEventListener('contextmenu', this.contextMenu, options)
@@ -72,7 +94,11 @@ export default class Controls {
     canvas.addEventListener('polygonClick', this.auto.interrupt, options)
     const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)')
     if (preference) {
-      const sync = () => this.auto.reducedMotion(preference.matches)
+      const sync = () => {
+        this.auto.reducedMotion(preference.matches)
+        this.hover.reduced = preference.matches
+        if (preference.matches) this.clearHover()
+      }
       sync()
       preference.addEventListener?.('change', sync, options)
     }
@@ -97,6 +123,7 @@ export default class Controls {
   setView(view: Partial<CameraPosition>, smooth = false) {
     const {lat = this.lat, lng = this.lng, fov = this.fov} = view
     if (![lat,lng,fov].every(Number.isFinite)) throw new RangeError('View fields must be finite')
+    this.clearHover()
     this.gyro.recenter()
     this.auto.interrupt()
     this.motion.stop()
@@ -123,6 +150,7 @@ export default class Controls {
       lng: longitude === 'direct' ? lng : from.lng + normLng(lng - from.lng + 180) - 180,
       fov: MathUtils.clamp(fov, this.fovMin, this.fovMax)
     }
+    this.clearHover()
     const handle = this.tweens.start(this, 'view', {
       from, to, duration, delay, easing, onComplete, onCancel,
       update: frame => {
@@ -165,6 +193,8 @@ export default class Controls {
     e.preventDefault()
     this.auto.interrupt()
     this.motion.stop()
+    if (e.pointerType !== 'mouse') this.clearHover()
+    else this.hover.leave()
     this.canvas.setPointerCapture(e.pointerId)
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType })
     this.gyro.recenter()
@@ -189,7 +219,14 @@ export default class Controls {
   }
 
   private move = (e: PointerEvent) => {
-    if (!this.pointers.has(e.pointerId)) return
+    if (!this.pointers.has(e.pointerId)) {
+      if (this.hover.enabled && e.pointerType === 'mouse' && !e.buttons && !this.isInteracting &&
+          !this.transitioning && !this.gyro.active && !this.motion.moving &&
+          this.viewJob?.state !== 'running' && this.viewJob?.state !== 'paused') {
+        this.hover.point(e.clientX, e.clientY, this.canvas.getBoundingClientRect())
+      }
+      return
+    }
     // A mouse can report the released buttons before pointerup reaches us.
     if (e.pointerType === 'mouse' && e.buttons === 0) return this.finish(e, false)
     if (this.captureLossTimer !== undefined) return this.cancel(e)
@@ -285,11 +322,13 @@ export default class Controls {
   }
 
   stopDrag() {
+    this.clearHover()
     if (this.isInteracting) this.reset()
     else this.motion.stop()
   }
 
   private reset = () => {
+    this.clearHover()
     this.clearCaptureLoss()
     this.motion.stop()
     for (const id of this.pointers.keys()) {
@@ -303,6 +342,7 @@ export default class Controls {
     e.preventDefault()
     e.stopPropagation()
     if (!e.deltaY) return
+    this.hover.leave()
     this.auto.interrupt()
     this.motion.stop()
     this.tweens.cancel(this)
@@ -337,10 +377,14 @@ export default class Controls {
     }
     // Idle time excludes gestures, inertia, manual smoothing and camera tweens.
     if (this.gyro.active || this.isInteracting || this.viewJob?.state === 'running' || this.viewJob?.state === 'paused') return
+    const changed = this.hover.advance(delta, this.fov)
     const degrees = this.auto.advance(delta)
     if (degrees) {
       this.target.lng = normLng(this.lng + degrees)
       this.apply(1)
+    } else if (changed) {
+      this.orient()
+      this.canvas.dispatchEvent(new Event('viewChanged'))
     }
   }
 
@@ -355,7 +399,7 @@ export default class Controls {
     if (moved) {
       this.lng = lng
       this.lat = lat
-      this.camera.lookAt(lat, lng)
+      this.orient()
     }
     if (zoomed) {
       this.fov = fov
