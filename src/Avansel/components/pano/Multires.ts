@@ -18,7 +18,7 @@ export class Multires {
   private disposed = false
   private levels: Level[]
 
-  constructor(levels: Level[], source: TileSource, private controls: Controls, private hooks: LoadHooks) {
+  constructor(levels: Level[], source: TileSource, private controls: Controls, private hooks: LoadHooks, private readonly minimum?: number) {
     this.levels = levels.map(l => ({...l}))
     if (!levels.length || levels.length > pano.maxLevels || levels.some((l,i) =>
       !Number.isSafeInteger(l.size) || !Number.isSafeInteger(l.tileSize) ||
@@ -38,6 +38,7 @@ export class Multires {
   get() { return this.instance }
 
   minFov() {
+    if (this.minimum !== undefined) return this.minimum
     const { size } = this.levels[this.levels.length - 1]
     return Math.min(70, Math.max(1, this.controls.canvas.clientHeight) * 100 / (size * .9 * pano.pixelZoom))
   }

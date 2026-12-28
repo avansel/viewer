@@ -31,3 +31,12 @@ it('rejects an invalid sphere limit even in a later scene', () => {
     expect(()=>sceneMap([scene,{...scene,id:'later',options:{minFov:minFov as number}}])).toThrow('minFov')
   }
 })
+
+it('copies tiled zoom limits and rejects invalid limits before visiting', () => {
+  const options = {minFov:12}
+  const tiles: SceneSpec = {id:'tiles',type:'multires',levels:[{tileSize:512,size:512}],source:'tile.jpg',options}
+  const copy = sceneMap([tiles]).get('tiles')
+  options.minFov = 0
+  expect(copy.options).toEqual({minFov:12})
+  expect(()=>sceneMap([scene,tiles])).toThrow('minFov')
+})

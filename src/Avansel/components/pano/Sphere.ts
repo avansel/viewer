@@ -1,14 +1,19 @@
 import { SphereGeometry, Mesh, MeshBasicMaterial, Texture } from 'three'
 import { pano, controls } from '../../config.json'
 import type Controls from '../../systems/Controls'
-import type { LoadHooks, SphereOptions } from '../../Types'
+import type { LoadHooks, ZoomOptions, SphereOptions } from '../../Types'
 
 // Snapshot and validate before starting a load, including scenes not yet visited.
-export function sphereOptions(options: SphereOptions = {}): SphereOptions {
-  const { minFov, yawOffset } = options
+export function zoomOptions({minFov}: ZoomOptions = {}): ZoomOptions {
   if (minFov !== undefined &&
       (!Number.isFinite(minFov) || minFov < controls.fovMin || minFov > controls.fovMax))
     throw new RangeError('minFov must be between ' + controls.fovMin + ' and ' + controls.fovMax + ' degrees')
+  return minFov === undefined ? {} : {minFov}
+}
+
+export function sphereOptions(options: SphereOptions = {}): SphereOptions {
+  zoomOptions(options)
+  const { yawOffset } = options
   if (yawOffset !== undefined && !Number.isFinite(yawOffset)) throw new RangeError('yawOffset must be finite')
   return {...options}
 }

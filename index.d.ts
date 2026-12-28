@@ -4,11 +4,13 @@ export interface Level { tileSize: number; size: number; fallback?: boolean }
 export type TileResolver = (side: string, level: number, x: number, y: number) => string
 export type TileSource = string | (() => TileResolver)
 export type Direction = Pick<CameraPosition, 'lat' | 'lng'>
-export interface SphereOptions {
-  align?: 'legacy' | 'center'
-  yawOffset?: number
+export interface ZoomOptions {
   /** Optional fixed minimum vertical field of view in degrees (0.0055–130). Defaults to a resolution-based limit. */
   minFov?: number
+}
+export interface SphereOptions extends ZoomOptions {
+  align?: 'legacy' | 'center'
+  yawOffset?: number
 }
 export type GyroscopeState = 'unsupported' | 'permission-required' | 'disabled' | 'requesting' |
   'starting' | 'active' | 'paused' | 'denied' | 'error'
@@ -63,7 +65,7 @@ export type SceneSpec = {
   hotspots?: Hotspot[]
   polygons?: Polygon[]
 } & ({type: 'sphere'; source: string; options?: SphereOptions}
-  | {type: 'multires'; source: TileSource; levels: Level[]})
+  | {type: 'multires'; source: TileSource; levels: Level[]; options?: ZoomOptions})
 
 export type Easing = (progress: number) => number
 export type EasingName = 'linear' | `ease${'In' | 'Out' | 'InOut'}${'Quad' | 'Cubic' | 'Sine' | 'Expo'}`
@@ -139,7 +141,7 @@ export class Avansel {
   readonly container: Element
   readonly canvas: HTMLCanvasElement
   sphere(source: string, options?: SphereOptions): this
-  multires(levels: Level[], source: TileSource): this
+  multires(levels: Level[], source: TileSource, options?: ZoomOptions): this
   /** Use 0.3.2 drag smoothing or the default direct drag with release inertia. */
   setMouseMode(mode: MouseMode): this
   /** Pass true to enable defaults, false to brake or an object to patch settings. */
