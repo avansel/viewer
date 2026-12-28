@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0
+
+- Add opt-in [mouse hover](https://avansel.github.io/examples/mouse-hover/) with adjustable angle and smoothing. The subtle movement respects reduced motion, tracks hotspots and leaves saved views unchanged.
+
 ## 0.9.0
 
 - Set `minFov` on tiled scenes or as an option to `multires` to keep the same zoom when moving between spheres and tiled panoramas. The default still depends on the largest face and the canvas height.

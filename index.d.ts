@@ -1,4 +1,12 @@
 export interface CameraPosition { lat: number; lng: number; fov: number }
+export interface MouseHoverOptions {
+  /** Off by default. Only applies to an unpressed mouse, with reduced motion off. */
+  enabled?: boolean
+  /** Maximum per-axis displacement in degrees, 0–15 (default 2), capped at 8% of FOV. */
+  maxAngle?: number
+  /** Exponential easing time constant in seconds, 0 for immediate (default 0.18). */
+  smoothing?: number
+}
 export type MouseMode = 'classic' | 'inertia'
 export interface Level { tileSize: number; size: number; fallback?: boolean }
 export type TileResolver = (side: string, level: number, x: number, y: number) => string
@@ -144,6 +152,8 @@ export class Avansel {
   multires(levels: Level[], source: TileSource, options?: ZoomOptions): this
   /** Use 0.3.2 drag smoothing or the default direct drag with release inertia. */
   setMouseMode(mode: MouseMode): this
+  /** Toggle the visual offset or patch its settings. getView() retains the base pose. */
+  setMouseHover(options: boolean | MouseHoverOptions): this
   /** Pass true to enable defaults, false to brake or an object to patch settings. */
   setAutoRotate(options: boolean | AutoRotateOptions): this
   startAutoRotate(): this

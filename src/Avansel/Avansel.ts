@@ -15,7 +15,7 @@ import { SceneTransition, capture } from './systems/SceneTransition'
 import type { Arrival, GyroscopeOptions, LinkOptions, TourOptions, TransitionOptions } from '../../index'
 import type { SceneSpec, Hotspot, Polygon, CameraPosition, Direction, ZoomOptions, SphereOptions, Level, LoadHooks, TileSource } from './Types'
 import { Tweens } from './systems/Tweens'
-import type { AutoRotateOptions, MouseMode, TweenOptions, TweenValue, ViewAnimationOptions } from '../../index'
+import type { AutoRotateOptions, MouseHoverOptions, MouseMode, TweenOptions, TweenValue, ViewAnimationOptions } from '../../index'
 
 type Visit = { defaults: TourOptions, arrival: Arrival, effect: TransitionOptions }
 
@@ -250,6 +250,12 @@ export class Avansel {
 
   setMouseMode(mode: MouseMode) {
     this.controls.setMouseMode(mode)
+    return this
+  }
+
+  setMouseHover(options: boolean | MouseHoverOptions) {
+    if (this.destroyed) throw new Error('Viewer has been destroyed')
+    this.controls.setMouseHover(options)
     return this
   }
 
