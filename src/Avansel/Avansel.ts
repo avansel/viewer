@@ -4,7 +4,7 @@ import Controls from './systems/Controls'
 import Resizer from './systems/Resizer'
 import Camera from './components/Camera'
 import Scene from './components/Scene'
-import Sphere from './components/pano/Sphere'
+import Sphere, { sphereOptions } from './components/pano/Sphere'
 import { Multires } from './components/pano/Multires'
 import type Pano from './components/pano/Pano'
 import { screenToView, viewToScreen } from './components/projection'
@@ -239,7 +239,8 @@ export class Avansel {
 
   sphere(source: string, options: SphereOptions = {}) {
     if (!source) throw new TypeError('A panorama URL is required')
-    return this.load(hooks => new Sphere(source, this.controls, hooks, options))
+    const snapshot = sphereOptions(options)
+    return this.load(hooks => new Sphere(source, this.controls, hooks, snapshot))
   }
 
   multires(levels: Level[], source: TileSource) {

@@ -1,9 +1,20 @@
 import { SphereGeometry, Mesh, MeshBasicMaterial, Texture } from 'three'
-import { pano } from '../../config.json'
+import { pano, controls } from '../../config.json'
 import type Controls from '../../systems/Controls'
 import type { LoadHooks, SphereOptions } from '../../Types'
 
+// Snapshot and validate before starting a load, including scenes not yet visited.
+export function sphereOptions(options: SphereOptions = {}): SphereOptions {
+  const { minFov, yawOffset } = options
+  if (minFov !== undefined &&
+      (!Number.isFinite(minFov) || minFov < controls.fovMin || minFov > controls.fovMax))
+    throw new RangeError('minFov must be between ' + controls.fovMin + ' and ' + controls.fovMax + ' degrees')
+  if (yawOffset !== undefined && !Number.isFinite(yawOffset)) throw new RangeError('yawOffset must be finite')
+  return {...options}
+}
+
 export default class Sphere {
+  private readonly minimum?: number
   private image = new Image()
   private instance: Mesh<SphereGeometry, MeshBasicMaterial>
 
@@ -13,7 +24,7 @@ export default class Sphere {
     const map = new Texture()
     this.instance = new Mesh(geometry, new MeshBasicMaterial({ map }))
     const offset = options.yawOffset ?? 0
-    if (!Number.isFinite(offset)) throw new RangeError('yawOffset must be finite')
+    this.minimum = options.minFov
     this.instance.rotation.y = ((options.align === 'center' ? 90 : 0) + offset) * Math.PI / 180
     this.image.crossOrigin = 'anonymous'
     this.image.onload = () => {
@@ -27,6 +38,7 @@ export default class Sphere {
   }
 
   minFov() {
+    if (this.minimum !== undefined) return this.minimum
     const width = Math.max(1, this.controls.canvas.clientWidth)
     return Math.min(70, width * 360 / (this.image.naturalWidth * pano.pixelZoom))
   }
