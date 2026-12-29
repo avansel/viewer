@@ -16,10 +16,10 @@ For Studio instructions without JavaScript, see [English](https://avansel.com/en
 
 ## Quick start
 
-Install the [0.10.1 release](https://github.com/avansel/viewer/releases/tag/v0.10.1) from GitHub.
+Install the [0.11.0 release](https://github.com/avansel/viewer/releases/tag/v0.11.0) from GitHub.
 
 ```sh
-npm install https://github.com/avansel/viewer/releases/download/v0.10.1/avansel-0.10.1.tgz
+npm install https://github.com/avansel/viewer/releases/download/v0.11.0/avansel-0.11.0.tgz
 ```
 
 Give the container a height. The viewer resizes with its container.
@@ -40,6 +40,21 @@ viewer.setView({ lat: 5, lng: 273.5, fov: 71 })
 A smaller vertical field of view means a closer look. Set `minFov` to give phones, wide screens and embeds the same zoom limit. Leave it out for the automatic limit based on the image and the canvas width. Use `viewer.multires(levels, source, {minFov:12})` or `options:{minFov:12}` on a tiled scene to keep that same limit. Without this option the tiled viewer uses the largest level and the canvas height. The same vertical angle can show more of the scene on the sides of a wide screen.
 
 See the [quick start for browsers](https://avansel.github.io/documentation/#start-here), [mouse modes](https://avansel.github.io/documentation/#mouse) and [release checklist](CONTRIBUTING.md).
+
+### Show a partial panorama
+
+[Try a cropped scene from Poznań](https://avansel.github.io/examples/partial/). For a 180° crop centred on the equator, use the following call in place of the full sphere above.
+
+```js
+const coverage = { projection: 'sphere', hfov: 180, center: 180, top: 45, bottom: -45 }
+viewer.setView({lat: 0, lng: 180, fov: 60})
+  .sphere('crop.jpg', { coverage, minFov: 12 })
+  .start()
+```
+
+Angles are in degrees. `center` is the longitude at the image midpoint, measured from the seam. Only `hfov: 360` wraps. For a cylindrical photograph use `projection: 'cylinder'` with the actual edge latitudes, within ±89.9°. The vertical image coordinate then follows the tangent of latitude. The camera fits the entire visible frame inside the photograph.
+
+Set the same `options.coverage` on a tour scene or pass it to `multires`. For the latter, split each native rectangular level into tiles from the top left. Each level has `size` (its width), `height` and `tileSize` in pixels. The resolver receives face `f` for this single grid. Omit coverage for a conventional six-face cube.
 
 ### Pair two hotspots
 

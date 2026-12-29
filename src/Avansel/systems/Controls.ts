@@ -1,3 +1,5 @@
+import { fit } from '../components/coverage'
+import type { Coverage } from '../Types'
 import { DragMotion, trackPoint, type DragSettings } from './DragMotion'
 import { MouseHover } from './MouseHover'
 import { Gyroscope } from './Gyroscope'
@@ -26,8 +28,27 @@ export default class Controls {
     if (!this.hover.enabled) this.clearHover()
   }
 
+  private coverage?: Coverage
+  private aspect = 0
+  private turn = 1
+
+  setCoverage(c?: Coverage) {
+    const aspect = this.camera.get().aspect
+    if (this.coverage === c && aspect === this.aspect) return
+    this.coverage = c
+    this.aspect = aspect
+    this.turn = 1
+    if (c) {
+      this.target = this.current()
+      this.apply(1)
+      this.orient()
+    }
+  }
+
   private orient() {
-    this.camera.lookAt(normLat(this.lat + this.hover.lat), this.lng + this.hover.lng)
+    const lat = normLat(this.lat + this.hover.lat), lng = this.lng + this.hover.lng
+    const direction = this.coverage ? fit(this.coverage,this.aspect,{lat,lng,fov:this.fov}) : {lat,lng}
+    this.camera.lookAt(direction.lat,direction.lng)
   }
 
   private clearHover() {
@@ -380,8 +401,10 @@ export default class Controls {
     const changed = this.hover.advance(delta, this.fov)
     const degrees = this.auto.advance(delta)
     if (degrees) {
-      this.target.lng = normLng(this.lng + degrees)
+      const before = this.lng
+      this.target.lng = this.coverage?.hfov < 360 ? this.lng + degrees*this.turn : normLng(this.lng + degrees)
       this.apply(1)
+      if (this.coverage?.hfov < 360 && before === this.lng) this.turn *= -1
     } else if (changed) {
       this.orient()
       this.canvas.dispatchEvent(new Event('viewChanged'))
@@ -391,21 +414,23 @@ export default class Controls {
   private apply(alpha: number) {
     const approach = (from: number, to: number) =>
       alpha === 1 || Math.abs(to - from) < Math.max(1e-9, this.fov / 10000) ? to : from + (to - from) * alpha
-    const lat = approach(this.lat, this.target.lat)
-    const lng = approach(this.lng, this.target.lng)
-    const fov = approach(this.fov, this.target.fov)
+    if (this.coverage) this.target=fit(this.coverage,this.aspect,this.target)
+    let lat = approach(this.lat, this.target.lat)
+    let lng = approach(this.lng, this.target.lng)
+    let fov = approach(this.fov, this.target.fov)
+    if (this.coverage) ({lat,lng,fov}=fit(this.coverage,this.aspect,{lat,lng,fov}))
     const moved = lat !== this.lat || lng !== this.lng
     const zoomed = fov !== this.fov
     if (moved) {
       this.lng = lng
       this.lat = lat
-      this.orient()
     }
     if (zoomed) {
       this.fov = fov
       this.camera.setFov(fov)
     }
     if (moved || zoomed) {
+      if (moved || this.coverage) this.orient()
       this.canvas.dispatchEvent(new Event('viewChanged'))
       if (moved) this.canvas.dispatchEvent(new CustomEvent('cameraMove', {detail: {lat, lng: normLng(lng)}}))
       if (zoomed) this.canvas.dispatchEvent(new CustomEvent('fovChanged', {detail: {fov}}))

@@ -5,6 +5,7 @@ import Resizer from './systems/Resizer'
 import Camera from './components/Camera'
 import Scene from './components/Scene'
 import Sphere, { sphereOptions, zoomOptions } from './components/pano/Sphere'
+import { Raster } from './components/pano/Raster'
 import { Multires } from './components/pano/Multires'
 import type Pano from './components/pano/Pano'
 import { screenToView, viewToScreen } from './components/projection'
@@ -64,7 +65,13 @@ export class Avansel {
   }
 
   private updateLimits = () => {
-    if (this.pano) this.controls.fovMin = this.pano.minFov()
+    if (this.pano) {
+      const c = this.pano.coverage
+      const minimum = this.pano.minFov()
+      // A narrow crop can fit entirely inside the normal zoom floor.
+      this.controls.fovMin = c ? Math.max(0.0055, Math.min(minimum, c.hfov/12, (c.top-c.bottom)/8)) : minimum
+      this.controls.setCoverage(this.pano.coverage)
+    }
   }
 
   // Stage a replacement without hiding the last good panorama.
@@ -110,7 +117,7 @@ export class Avansel {
         if (frame && !this.loop.suspended) {
           // Never charge snapshot capture, upload or decoding to the first animation step.
           this.loop.resetTime()
-          this.transition.start(frame, visit.effect, requestId, () => this.render())
+          this.transition.start(frame, next.coverage ? {...visit.effect,incomingZoom:1} : visit.effect, requestId, () => this.render())
         } else this.render()
         if (requestId !== this.sequence || this.destroyed) return
         if (scene || previous) this.canvas.dispatchEvent(new CustomEvent('sceneChanged', {
@@ -173,7 +180,7 @@ export class Avansel {
     }
     return this.load(hooks => scene.type === 'sphere'
       ? new Sphere(scene.source, this.controls, hooks, scene.options ?? {})
-      : new Multires(scene.levels, scene.source, this.controls, hooks, scene.options?.minFov), scene, catalog, {defaults, arrival, effect})
+      : this.tiled(scene.levels, scene.source, hooks, scene.options), scene, catalog, {defaults, arrival, effect})
   }
 
   addHotspot(marker: Hotspot) {
@@ -244,8 +251,14 @@ export class Avansel {
   }
 
   multires(levels: Level[], source: TileSource, options: ZoomOptions = {}) {
-    const { minFov } = zoomOptions(options)
-    return this.load(hooks => new Multires(levels, source, this.controls, hooks, minFov))
+    const saved = zoomOptions(options)
+    return this.load(hooks => this.tiled(levels,source,hooks,saved))
+  }
+
+  private tiled(levels:Level[], source:TileSource, hooks:LoadHooks, options:ZoomOptions = {}) {
+    if (options.coverage) return new Raster(levels,source,this.controls,hooks,options.coverage,options.minFov)
+    if (levels.some(l=>l.height!==undefined)) throw new RangeError('Raster levels require coverage')
+    return new Multires(levels,source,this.controls,hooks,options.minFov)
   }
 
   setMouseMode(mode: MouseMode) {

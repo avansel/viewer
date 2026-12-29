@@ -28814,6 +28814,115 @@ class Loop {
     }
 }
 
+const sides = ['f', 'b', 'l', 'r', 'u', 'd'];
+const latLngToPos = (lat, lng) => {
+    const phi = MathUtils.degToRad(90 - lat);
+    const theta = MathUtils.degToRad(lng);
+    const radius = 50;
+    let pos = { x: 0, y: 0, z: 0 };
+    pos.x = radius * Math.sin(phi) * Math.cos(theta);
+    pos.y = radius * Math.cos(phi);
+    pos.z = radius * Math.sin(phi) * Math.sin(theta);
+    return pos;
+};
+// Work in image pixels until the last step. At level 15 a rounded world-space
+// tile width would select a different column thousands of pixels away.
+function tilesFor(level, { tileSize, size }, bounds) {
+    if (!bounds?.x || !bounds?.y)
+        return [];
+    const units = (pano.tileBase + pano.maxLevels - level) / size;
+    const count = Math.ceil(size / tileSize);
+    const index = (value) => MathUtils.clamp(Math.floor(value * size / tileSize), 0, count - 1);
+    const tiles = [];
+    for (let x = index(bounds.x.min); x <= index(bounds.x.max); x++) {
+        for (let y = index(bounds.y.min); y <= index(bounds.y.max); y++) {
+            tiles.push({
+                x, y, offsetX: x * tileSize * units, offsetY: y * tileSize * units,
+                width: Math.min(tileSize, size - x * tileSize) * units,
+                height: Math.min(tileSize, size - y * tileSize) * units
+            });
+        }
+    }
+    return tiles;
+}
+const normLng = (lng) => ((lng % 360) + 360) % 360;
+const normLat = (lat) => MathUtils.clamp(lat, -90, 90);
+
+const rad = Math.PI / 180;
+function coverageOf(c) {
+    if (!c || !['sphere', 'cylinder'].includes(c.projection) ||
+        ![c.hfov, c.center, c.top, c.bottom].every(Number.isFinite) ||
+        c.hfov < 1 || c.hfov > 360 || Math.abs(c.center) > 360 ||
+        c.top > 90 || c.bottom < -90 || c.top - c.bottom < 1 ||
+        (c.projection === 'cylinder' && (c.top > 89.9 || c.bottom < -89.9)))
+        throw new RangeError('Invalid panorama coverage');
+    return { ...c };
+}
+// The rays at the top and bottom corners are closer to the equator than
+// their row centres. Measure the entire perspective frame, including poles.
+function bounds(c, aspect, fov) {
+    const half = fov / 2;
+    const dx = aspect * Math.sin(half * rad);
+    const factor = Math.hypot(1, dx);
+    const edge = (angle) => angle < 0 ? Math.asin(Math.sin(angle * rad) * factor) / rad : angle;
+    const arc = c.hfov < 360;
+    const tilt = arc ? Math.acos(dx / Math.tan(Math.min(c.hfov, 179.98) * rad / 2)) / rad - half : 90;
+    const low = Math.max(-tilt, c.bottom === -90 && !arc ? -90 : -edge(-c.bottom) + half);
+    const high = Math.min(tilt, c.top === 90 && !arc ? 90 : edge(c.top) - half);
+    return { low, high, dx, half };
+}
+function fit(c, aspect, view) {
+    let { lat, lng, fov } = view;
+    let b = bounds(c, aspect, fov);
+    if (!(b.low <= b.high)) {
+        let min = 0, max = fov;
+        for (let i = 0; i < 28; i++) {
+            const mid = (min + max) / 2;
+            const candidate = bounds(c, aspect, mid);
+            if (candidate.low <= candidate.high)
+                min = mid;
+            else
+                max = mid;
+        }
+        fov = min;
+        b = bounds(c, aspect, fov);
+    }
+    lat = MathUtils.clamp(lat, b.low, b.high);
+    if (c.hfov < 360) {
+        const span = Math.atan2(b.dx, Math.cos((Math.abs(lat) + b.half) * rad)) / rad;
+        const limit = Math.max(0, c.hfov / 2 - span);
+        const delta = lng - c.center;
+        lng = c.center + MathUtils.clamp(Math.abs(delta) <= 180 ? delta : normLng(delta + 180) - 180, -limit, limit);
+    }
+    return { lat, lng, fov };
+}
+// Image coordinates have their origin at the upper left. A cylinder's
+// vertical coordinate is linear in tan(latitude), not in latitude.
+function latitude(c, v) {
+    if (c.projection === 'sphere')
+        return c.top + (c.bottom - c.top) * v;
+    return Math.atan(Math.tan(c.top * rad) * (1 - v) + Math.tan(c.bottom * rad) * v) / rad;
+}
+function patch(c, radius, u0 = 0, v0 = 0, u1 = 1, v1 = 1) {
+    const angle = c.hfov * (u1 - u0);
+    const top = latitude(c, v0), bottom = latitude(c, v1);
+    const cols = Math.max(3, Math.ceil(angle / 1.5));
+    const rows = Math.max(2, Math.ceil((top - bottom) / 1.5));
+    const g = new SphereGeometry(radius, cols, rows, (c.center + c.hfov * (u0 - .5)) * rad, angle * rad, (90 - top) * rad, (top - bottom) * rad);
+    g.scale(-1, 1, 1);
+    const uv = g.attributes.uv;
+    for (let j = 0; j <= rows; j++) {
+        let y = j / rows;
+        if (c.projection === 'cylinder') {
+            const t = Math.tan(top * rad), b = Math.tan(bottom * rad);
+            y = (t - Math.tan((top + (bottom - top) * y) * rad)) / (t - b);
+        }
+        for (let i = 0; i <= cols; i++)
+            uv.setXY(j * (cols + 1) + i, i / cols, 1 - y);
+    }
+    return g;
+}
+
 const { degToRad: degToRad$1, radToDeg: radToDeg$1, clamp } = MathUtils;
 const historyMs = 160;
 const holdMs = 300;
@@ -29001,40 +29110,6 @@ class MouseHover {
         return changed;
     }
 }
-
-const sides = ['f', 'b', 'l', 'r', 'u', 'd'];
-const latLngToPos = (lat, lng) => {
-    const phi = MathUtils.degToRad(90 - lat);
-    const theta = MathUtils.degToRad(lng);
-    const radius = 50;
-    let pos = { x: 0, y: 0, z: 0 };
-    pos.x = radius * Math.sin(phi) * Math.cos(theta);
-    pos.y = radius * Math.cos(phi);
-    pos.z = radius * Math.sin(phi) * Math.sin(theta);
-    return pos;
-};
-// Work in image pixels until the last step. At level 15 a rounded world-space
-// tile width would select a different column thousands of pixels away.
-function tilesFor(level, { tileSize, size }, bounds) {
-    if (!bounds?.x || !bounds?.y)
-        return [];
-    const units = (pano.tileBase + pano.maxLevels - level) / size;
-    const count = Math.ceil(size / tileSize);
-    const index = (value) => MathUtils.clamp(Math.floor(value * size / tileSize), 0, count - 1);
-    const tiles = [];
-    for (let x = index(bounds.x.min); x <= index(bounds.x.max); x++) {
-        for (let y = index(bounds.y.min); y <= index(bounds.y.max); y++) {
-            tiles.push({
-                x, y, offsetX: x * tileSize * units, offsetY: y * tileSize * units,
-                width: Math.min(tileSize, size - x * tileSize) * units,
-                height: Math.min(tileSize, size - y * tileSize) * units
-            });
-        }
-    }
-    return tiles;
-}
-const normLng = (lng) => ((lng % 360) + 360) % 360;
-const normLat = (lat) => MathUtils.clamp(lat, -90, 90);
 
 const up = new Vector3(0, 0, 1);
 const { degToRad, radToDeg } = MathUtils;
@@ -29675,8 +29750,23 @@ class Controls {
         if (!this.hover.enabled)
             this.clearHover();
     }
+    setCoverage(c) {
+        const aspect = this.camera.get().aspect;
+        if (this.coverage === c && aspect === this.aspect)
+            return;
+        this.coverage = c;
+        this.aspect = aspect;
+        this.turn = 1;
+        if (c) {
+            this.target = this.current();
+            this.apply(1);
+            this.orient();
+        }
+    }
     orient() {
-        this.camera.lookAt(normLat(this.lat + this.hover.lat), this.lng + this.hover.lng);
+        const lat = normLat(this.lat + this.hover.lat), lng = this.lng + this.hover.lng;
+        const direction = this.coverage ? fit(this.coverage, this.aspect, { lat, lng, fov: this.fov }) : { lat, lng };
+        this.camera.lookAt(direction.lat, direction.lng);
     }
     clearHover() {
         if (this.hover.reset()) {
@@ -29712,6 +29802,8 @@ class Controls {
         this.hover = new MouseHover();
         this.auto = new AutoRotate();
         this.transitioning = false;
+        this.aspect = 0;
+        this.turn = 1;
         this.tween = true;
         this.fovMax = controls.fovMax;
         this.fovMin = controls.fovMin;
@@ -30056,8 +30148,11 @@ class Controls {
         const changed = this.hover.advance(delta, this.fov);
         const degrees = this.auto.advance(delta);
         if (degrees) {
-            this.target.lng = normLng(this.lng + degrees);
+            const before = this.lng;
+            this.target.lng = this.coverage?.hfov < 360 ? this.lng + degrees * this.turn : normLng(this.lng + degrees);
             this.apply(1);
+            if (this.coverage?.hfov < 360 && before === this.lng)
+                this.turn *= -1;
         }
         else if (changed) {
             this.orient();
@@ -30066,21 +30161,26 @@ class Controls {
     }
     apply(alpha) {
         const approach = (from, to) => alpha === 1 || Math.abs(to - from) < Math.max(1e-9, this.fov / 10000) ? to : from + (to - from) * alpha;
-        const lat = approach(this.lat, this.target.lat);
-        const lng = approach(this.lng, this.target.lng);
-        const fov = approach(this.fov, this.target.fov);
+        if (this.coverage)
+            this.target = fit(this.coverage, this.aspect, this.target);
+        let lat = approach(this.lat, this.target.lat);
+        let lng = approach(this.lng, this.target.lng);
+        let fov = approach(this.fov, this.target.fov);
+        if (this.coverage)
+            ({ lat, lng, fov } = fit(this.coverage, this.aspect, { lat, lng, fov }));
         const moved = lat !== this.lat || lng !== this.lng;
         const zoomed = fov !== this.fov;
         if (moved) {
             this.lng = lng;
             this.lat = lat;
-            this.orient();
         }
         if (zoomed) {
             this.fov = fov;
             this.camera.setFov(fov);
         }
         if (moved || zoomed) {
+            if (moved || this.coverage)
+                this.orient();
             this.canvas.dispatchEvent(new Event('viewChanged'));
             if (moved)
                 this.canvas.dispatchEvent(new CustomEvent('cameraMove', { detail: { lat, lng: normLng(lng) } }));
@@ -30165,25 +30265,30 @@ class Scene {
 }
 
 // Snapshot and validate before starting a load, including scenes not yet visited.
-function zoomOptions({ minFov } = {}) {
+function zoomOptions({ minFov, coverage } = {}) {
     if (minFov !== undefined &&
         (!Number.isFinite(minFov) || minFov < controls.fovMin || minFov > controls.fovMax))
         throw new RangeError('minFov must be between ' + controls.fovMin + ' and ' + controls.fovMax + ' degrees');
-    return minFov === undefined ? {} : { minFov };
+    return { ...(minFov === undefined ? {} : { minFov }), ...(coverage === undefined ? {} : { coverage: coverageOf(coverage) }) };
 }
 function sphereOptions(options = {}) {
-    zoomOptions(options);
+    const validated = zoomOptions(options);
     const { yawOffset } = options;
     if (yawOffset !== undefined && !Number.isFinite(yawOffset))
         throw new RangeError('yawOffset must be finite');
-    return { ...options };
+    if (validated.coverage && (options.align === 'center' || yawOffset))
+        throw new RangeError('Use coverage.center for the image heading');
+    return { ...options, ...validated };
 }
 class Sphere {
     constructor(source, controls, hooks, options) {
         this.controls = controls;
         this.image = new Image();
-        const geometry = new SphereGeometry(pano.tileBase, 64, 64);
-        geometry.scale(-1, 1, 1);
+        this.coverage = options.coverage;
+        const geometry = this.coverage ? patch(this.coverage, pano.tileBase) :
+            new SphereGeometry(pano.tileBase, 64, 64);
+        if (!this.coverage)
+            geometry.scale(-1, 1, 1);
         const map = new Texture();
         this.instance = new Mesh(geometry, new MeshBasicMaterial({ map }));
         const offset = options.yawOffset ?? 0;
@@ -30203,7 +30308,7 @@ class Sphere {
         if (this.minimum !== undefined)
             return this.minimum;
         const width = Math.max(1, this.controls.canvas.clientWidth);
-        return Math.min(70, width * 360 / (this.image.naturalWidth * pano.pixelZoom));
+        return Math.min(70, width * (this.coverage?.hfov ?? 360) / (this.image.naturalWidth * pano.pixelZoom));
     }
     get() { return this.instance; }
     dispose() {
@@ -30214,6 +30319,151 @@ class Sphere {
         this.instance.geometry.dispose();
         this.instance.material.map.dispose();
         this.instance.material.dispose();
+    }
+}
+
+// Partial images stay in their native pixel grid. No empty cube faces or
+// second full-resolution reprojection, even if the author moves the horizon.
+class Raster {
+    constructor(levels, source, controls, hooks, coverage, minimum) {
+        this.levels = levels;
+        this.controls = controls;
+        this.hooks = hooks;
+        this.coverage = coverage;
+        this.minimum = minimum;
+        this.group = new Group();
+        this.cache = new Map();
+        this.wanted = new Set();
+        this.displayed = new Set();
+        this.ready = false;
+        this.detailed = false;
+        this.disposed = false;
+        this.update = () => {
+            if (this.disposed)
+                return;
+            const camera = this.controls.camera.get();
+            const target = Math.max(1, this.controls.canvas.clientHeight) * this.coverage.hfov / camera.fov;
+            let idx = 0;
+            if (this.ready)
+                while (idx < this.levels.length - 1 && this.levels[idx].size < target)
+                    idx++;
+            const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+            const visible = (cell) => frustum.intersectsSphere(cell.bounds);
+            let detail = [];
+            while (idx > 0) {
+                detail = this.cells[idx].filter(visible);
+                if (detail.length <= 48)
+                    break;
+                idx--;
+            }
+            const active = idx ? this.cells[0].concat(detail) : this.cells[0];
+            this.wanted = new Set(active.map(cell => cell.key));
+            // Keep just the last complete level while the replacement loads.
+            for (const key of this.cache.keys()) {
+                if (!this.wanted.has(key) && !this.displayed.has(key))
+                    this.remove(key);
+            }
+            for (const { key, level, x, y, rect } of active) {
+                if (this.cache.has(key))
+                    continue;
+                this.detailed = false;
+                const url = this.resolve('f', level, x, y);
+                const image = new Image();
+                const entry = { image };
+                this.cache.set(key, entry);
+                image.crossOrigin = 'anonymous';
+                image.onerror = () => this.hooks.error(url, !level && !this.ready);
+                image.onload = () => {
+                    if (this.cache.get(key) !== entry)
+                        return;
+                    const map = new Texture(image);
+                    map.generateMipmaps = false;
+                    map.minFilter = LinearFilter;
+                    map.needsUpdate = true;
+                    entry.mesh = new Mesh(patch(this.coverage, pano.tileBase - level, ...rect), new MeshBasicMaterial({ map }));
+                    this.group.add(entry.mesh);
+                    this.complete();
+                };
+                image.src = url;
+            }
+            this.complete();
+        };
+        if (!levels.length || levels.length > pano.maxLevels)
+            throw new RangeError('Invalid raster levels');
+        this.levels = levels.map(l => ({ ...l }));
+        this.cells = this.levels.map(({ size, height, tileSize }, level) => {
+            if (![size, height, tileSize].every(n => Number.isSafeInteger(n) && n > 0) ||
+                size <= (levels[level - 1]?.size ?? 0) ||
+                Math.ceil(size / tileSize) * Math.ceil(height / tileSize) > (level ? 4096 : 16))
+                throw new RangeError('Invalid raster dimensions');
+            const cells = [];
+            for (let y = 0; y * tileSize < height; y++)
+                for (let x = 0; x * tileSize < size; x++) {
+                    const u = x * tileSize / size, v = y * tileSize / height;
+                    const r = Math.min(1, (x + 1) * tileSize / size), b = Math.min(1, (y + 1) * tileSize / height);
+                    const top = latitude(coverage, v), bottom = latitude(coverage, b);
+                    const rad = Math.PI / 180, lat = (top + bottom) * rad / 2;
+                    const lng = (coverage.center + coverage.hfov * ((u + r) / 2 - .5)) * rad;
+                    const radius = pano.tileBase - level;
+                    const center = new Vector3(Math.cos(lng) * Math.cos(lat), Math.sin(lat), Math.sin(lng) * Math.cos(lat)).multiplyScalar(radius);
+                    // A meridian followed by the centre parallel bounds the chord length.
+                    const reach = Math.min(2, rad * ((top - bottom) + Math.cos(lat) * coverage.hfov * (r - u)) / 2);
+                    cells.push({ x, y, level, key: [level, x, y].join('/'), rect: [u, v, r, b], bounds: new Sphere$1(center, radius * reach) });
+                }
+            return cells;
+        });
+        this.resolve = typeof source === 'string' ? () => source : source();
+        this.controls.canvas.addEventListener('viewChanged', this.update);
+        try {
+            this.update();
+        }
+        catch (error) {
+            this.dispose();
+            throw error;
+        }
+    }
+    get() { return this.group; }
+    minFov() {
+        return this.minimum ?? Math.min(70, Math.max(1, this.controls.canvas.clientWidth) * this.coverage.hfov /
+            (this.levels[this.levels.length - 1].size * pano.pixelZoom));
+    }
+    complete() {
+        if (this.disposed || [...this.wanted].some(k => !this.cache.get(k)?.mesh))
+            return;
+        this.displayed = this.wanted;
+        if (!this.ready) {
+            this.ready = true;
+            this.hooks.ready();
+            this.update();
+            return;
+        }
+        for (const key of this.cache.keys())
+            if (!this.wanted.has(key))
+                this.remove(key);
+        if (!this.detailed) {
+            this.detailed = true;
+            this.hooks.detail();
+        }
+    }
+    remove(key) {
+        const { mesh, image } = this.cache.get(key);
+        this.cache.delete(key);
+        image.onerror = image.onload = null;
+        if (!image.complete)
+            image.removeAttribute('src');
+        if (mesh) {
+            mesh.material.map.dispose();
+            mesh.material.dispose();
+            mesh.geometry.dispose();
+            mesh.removeFromParent();
+        }
+    }
+    dispose() {
+        this.disposed = true;
+        this.controls.canvas.removeEventListener('viewChanged', this.update);
+        for (const key of this.cache.keys())
+            this.remove(key);
+        this.group.removeFromParent();
     }
 }
 
@@ -30968,8 +31218,13 @@ class Avansel {
         this.sceneId = null;
         this.defaults = {};
         this.updateLimits = () => {
-            if (this.pano)
-                this.controls.fovMin = this.pano.minFov();
+            if (this.pano) {
+                const c = this.pano.coverage;
+                const minimum = this.pano.minFov();
+                // A narrow crop can fit entirely inside the normal zoom floor.
+                this.controls.fovMin = c ? Math.max(0.0055, Math.min(minimum, c.hfov / 12, (c.top - c.bottom) / 8)) : minimum;
+                this.controls.setCoverage(this.pano.coverage);
+            }
         };
         if (!container)
             throw new TypeError('A panorama container is required');
@@ -31040,7 +31295,7 @@ class Avansel {
                 if (frame && !this.loop.suspended) {
                     // Never charge snapshot capture, upload or decoding to the first animation step.
                     this.loop.resetTime();
-                    this.transition.start(frame, visit.effect, requestId, () => this.render());
+                    this.transition.start(frame, next.coverage ? { ...visit.effect, incomingZoom: 1 } : visit.effect, requestId, () => this.render());
                 }
                 else
                     this.render();
@@ -31111,7 +31366,7 @@ class Avansel {
         }
         return this.load(hooks => scene.type === 'sphere'
             ? new Sphere(scene.source, this.controls, hooks, scene.options ?? {})
-            : new Multires(scene.levels, scene.source, this.controls, hooks, scene.options?.minFov), scene, catalog, { defaults, arrival, effect });
+            : this.tiled(scene.levels, scene.source, hooks, scene.options), scene, catalog, { defaults, arrival, effect });
     }
     addHotspot(marker) {
         if (marker.target && !this.catalog.has(marker.target))
@@ -31176,8 +31431,15 @@ class Avansel {
         return this.load(hooks => new Sphere(source, this.controls, hooks, snapshot));
     }
     multires(levels, source, options = {}) {
-        const { minFov } = zoomOptions(options);
-        return this.load(hooks => new Multires(levels, source, this.controls, hooks, minFov));
+        const saved = zoomOptions(options);
+        return this.load(hooks => this.tiled(levels, source, hooks, saved));
+    }
+    tiled(levels, source, hooks, options = {}) {
+        if (options.coverage)
+            return new Raster(levels, source, this.controls, hooks, options.coverage, options.minFov);
+        if (levels.some(l => l.height !== undefined))
+            throw new RangeError('Raster levels require coverage');
+        return new Multires(levels, source, this.controls, hooks, options.minFov);
     }
     setMouseMode(mode) {
         this.controls.setMouseMode(mode);

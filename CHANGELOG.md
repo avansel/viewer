@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.0
+
+- Add optional spherical and cylindrical image bounds for cropped JPEGs. The visible frame stays within the photograph through zoom, pointer movement, resize and scene changes.
+- Load rectangular detail levels from a source grid with an explicit height. The existing full sphere and six-face formats keep their defaults.
+
 ## 0.10.1
 
 - Keep visible detail on screen while zooming in or out of a tiled panorama. Pending requests from abandoned levels are cancelled. A failed replacement keeps the previous visible tiles.

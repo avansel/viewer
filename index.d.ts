@@ -8,11 +8,21 @@ export interface MouseHoverOptions {
   smoothing?: number
 }
 export type MouseMode = 'classic' | 'inertia'
-export interface Level { tileSize: number; size: number; fallback?: boolean }
+export interface Level { tileSize: number; size: number; fallback?: boolean; height?: number }
+/** Source image bounds in degrees. Latitude is positive above the horizon. */
+export interface Coverage {
+  projection: 'sphere' | 'cylinder'
+  center: number
+  hfov: number
+  top: number
+  bottom: number
+}
 export type TileResolver = (side: string, level: number, x: number, y: number) => string
 export type TileSource = string | (() => TileResolver)
 export type Direction = Pick<CameraPosition, 'lat' | 'lng'>
 export interface ZoomOptions {
+  /** For a native partial JPEG or a rectangular tile pyramid with a height on every level. */
+  coverage?: Coverage
   /** Optional fixed minimum vertical field of view in degrees (0.0055–130). Defaults to a resolution-based limit. */
   minFov?: number
 }

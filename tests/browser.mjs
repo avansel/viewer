@@ -290,6 +290,52 @@ for (const engine of engines) {
     }))
     assert.equal(await p.evaluate(()=>v.getView().fov),39)
     await p.evaluate(()=>v.destroy())
+    await p.evaluate(async()=>{
+      const {Avansel}=await import('/build/avansel.js')
+      window.v=new Avansel(host).withTween(false).start()
+      const coverage={projection:'cylinder',center:180,hfov:140,top:42,bottom:-25}
+      const options={coverage,minFov:3}
+      const src=document.createElement('canvas')
+      src.width=256; src.height=128
+      const ctx=src.getContext('2d')
+      ctx.fillStyle='#40de43'; ctx.fillRect(0,0,256,128)
+      const image=src.toDataURL()
+      v.setScenes([
+        {id:'strip',type:'sphere',source:image,options,view:{lng:210,lat:0,fov:30}},
+        {id:'grid',type:'multires',source:()=>()=>image,options,
+          levels:[{size:256,height:128,tileSize:256},{size:1040,height:520,tileSize:256}]},
+        {id:'whole',type:'sphere',source:first,options:{minFov:5}}
+      ])
+      coverage.hfov=10
+    })
+    for (const scene of ['strip','grid']) {
+      if(scene==='grid') await p.evaluate(()=>v.goToScene('grid'))
+      await until(()=>['grid','strip'].includes(v.getSceneId()))
+      await p.waitForFunction(id=>v.getSceneId()===id,scene)
+      if(scene==='grid') await until(()=>v.pano.get().children.length>1)
+      for(const w of [340,880]){
+        await p.evaluate(width=>{host.style.width=width+'px';v.resizer.setSize()},w)
+        for(const [lng,lat] of [[300,89],[58,-87],[176,0]]){
+          const edge = await p.evaluate(([lng,lat])=>{
+            v.setView({lng,lat,fov:115})
+            v.render()
+            const gl=v.renderer.get().getContext()
+            const color=new Uint8Array(4)
+            let green=255
+            for(const x of [.01,.5,.99]) for(const y of [.01,.5,.99]){
+              gl.readPixels(Math.floor(x*gl.drawingBufferWidth),Math.floor(y*gl.drawingBufferHeight),1,1,gl.RGBA,gl.UNSIGNED_BYTE,color)
+              green=Math.min(green,color[1])
+            }
+            return {green,...v.getView()}
+          },[lng,lat])
+          assert.ok(edge.green>130 && edge.fov <= 67 && edge.fov > 12, JSON.stringify(edge))
+        }
+      }
+    }
+    await p.evaluate(()=>v.goToScene('whole'))
+    await until(()=>v.getSceneId()==='whole')
+    assert.equal(await p.evaluate(()=>v.setView({fov:100}).getView().fov),100)
+    await p.evaluate(()=>v.destroy())
     console.log(engine.name(),'heading, walkthrough, transitions, sensor replay and cleanup passed')
     await p.close()
     const touch = await browser.newPage({viewport:{width:390,height:844},hasTouch:true})
