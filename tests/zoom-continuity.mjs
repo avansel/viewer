@@ -7,6 +7,8 @@ export async function zoomContinuity(page) {
   const path = '**/held/*'
   await page.route(path, route => { pending.push(route) })
   const pixel = async () => {
+    // Image.onload runs before WebKit presents the WebGL frame.
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
     const png = await page.screenshot({clip:{x:120,y:155,width:4,height:4}})
     return page.evaluate(async b64 => {
       const image = new Image()
@@ -49,7 +51,7 @@ export async function zoomContinuity(page) {
     await Promise.all(pending.splice(0).map(r=>r.fulfill({contentType:'image/png',body:Buffer.from(image,'base64')})))
     await ready(to)
     const after=await pixel()
-    assert(after[to]>240 && after[0]<10)
+    assert(after[to]>240 && after[0]<10, 'expected level '+to+', sampled '+after)
   }
   await page.unroute(path)
 }
