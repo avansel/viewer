@@ -30286,6 +30286,10 @@ class Tile extends Mesh {
         this.name = name;
         const half = (pano.tileBase + pano.maxLevels - level) / 2;
         this.position.set(data.width / 2 - half + data.offsetX, half - data.height / 2 - data.offsetY, 0);
+        this.area = {
+            x: { min: data.offsetX / (2 * half), max: (data.offsetX + data.width) / (2 * half) },
+            y: { min: data.offsetY / (2 * half), max: (data.offsetY + data.height) / (2 * half) }
+        };
         this.visible = false;
         this.image.crossOrigin = 'anonymous';
         this.image.onload = () => {
@@ -30299,6 +30303,11 @@ class Tile extends Mesh {
             done();
         };
         this.image.src = url;
+    }
+    intersects(bounds) {
+        const { x, y } = this.area;
+        return x.min <= bounds.x.max && x.max >= bounds.x.min &&
+            y.min <= bounds.y.max && y.max >= bounds.y.min;
     }
     dispose() {
         this.image.onload = this.image.onerror = null;
@@ -30319,6 +30328,7 @@ class Multires {
         this.minimum = minimum;
         this.instance = new Group();
         this.faces = new Map();
+        this.active = new Set();
         this.ready = false;
         this.detailed = false;
         this.disposed = false;
@@ -30367,11 +30377,20 @@ class Multires {
                         tile.dispose();
                 }
             }
+            // Keep the visible part of the outgoing level while the next one loads.
+            // Never fetch tiles on its behalf. An immediate reversal can reuse them.
+            this.active = active;
             for (const [key, face] of this.faces) {
-                if (!active.has(key)) {
-                    deleteSide(face);
-                    this.faces.delete(key);
+                if (active.has(key))
+                    continue;
+                const level = Number(key.split('-')[0]);
+                const bounds = faceBounds(face, level, frustum);
+                for (const tile of [...face.children]) {
+                    if (!tile.loaded || !bounds || !tile.intersects(bounds))
+                        tile.dispose();
                 }
+                if (!face.children.length)
+                    this.drop(key, face);
             }
             this.checkLoaded();
         };
@@ -30402,6 +30421,10 @@ class Multires {
         const { size } = this.levels[this.levels.length - 1];
         return Math.min(70, Math.max(1, this.controls.canvas.clientHeight) * 100 / (size * .9 * pano.pixelZoom));
     }
+    drop(key, face) {
+        deleteSide(face);
+        this.faces.delete(key);
+    }
     checkLoaded() {
         if (this.disposed)
             return;
@@ -30410,7 +30433,18 @@ class Multires {
             this.ready = true;
             this.hooks.ready();
         }
-        if (this.ready && !this.detailed && !this.disposed && [...this.faces.values()].every(complete)) {
+        if (!this.ready || this.disposed)
+            return;
+        for (const key of this.active)
+            if (!complete(this.faces.get(key)))
+                return;
+        // Commit in one turn before the next draw, also when the lower level
+        // was already loaded. A failed replacement leaves the old detail intact.
+        for (const [key, face] of this.faces) {
+            if (!this.active.has(key))
+                this.drop(key, face);
+        }
+        if (!this.detailed) {
             this.detailed = true;
             this.hooks.detail();
         }
@@ -30421,6 +30455,7 @@ class Multires {
         for (const face of this.faces.values())
             deleteSide(face);
         this.faces.clear();
+        this.active.clear();
         this.instance.removeFromParent();
     }
 }

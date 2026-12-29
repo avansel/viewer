@@ -1,6 +1,6 @@
 {
   "name": "avansel",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "Interactive spherical and multiresolution panorama viewer for the web",
   "keywords": [
     "threejs",

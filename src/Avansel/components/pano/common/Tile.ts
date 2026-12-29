@@ -1,9 +1,10 @@
 import { Mesh, MeshBasicMaterial, PlaneGeometry, Texture, LinearFilter } from 'three'
 import { pano } from '../../../config.json'
-import type { TileInfo } from '../../utils'
+import type { SideBounds, TileInfo } from '../../utils'
 
 export class Tile extends Mesh<PlaneGeometry, MeshBasicMaterial> {
   private image = new Image()
+  private readonly area: SideBounds
   loaded = false
   failed = false
 
@@ -15,6 +16,10 @@ export class Tile extends Mesh<PlaneGeometry, MeshBasicMaterial> {
     this.name = name
     const half = (pano.tileBase + pano.maxLevels - level) / 2
     this.position.set(data.width / 2 - half + data.offsetX, half - data.height / 2 - data.offsetY, 0)
+    this.area = {
+      x: {min:data.offsetX/(2*half), max:(data.offsetX+data.width)/(2*half)},
+      y: {min:data.offsetY/(2*half), max:(data.offsetY+data.height)/(2*half)}
+    }
     this.visible = false
     this.image.crossOrigin = 'anonymous'
     this.image.onload = () => {
@@ -28,6 +33,12 @@ export class Tile extends Mesh<PlaneGeometry, MeshBasicMaterial> {
       done()
     }
     this.image.src = url
+  }
+
+  intersects(bounds: SideBounds) {
+    const {x, y} = this.area
+    return x.min <= bounds.x.max && x.max >= bounds.x.min &&
+      y.min <= bounds.y.max && y.max >= bounds.y.min
   }
 
   dispose() {

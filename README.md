@@ -16,10 +16,10 @@ For Studio instructions without JavaScript, see [English](https://avansel.com/en
 
 ## Quick start
 
-Install the [0.10.0 release](https://github.com/avansel/viewer/releases/tag/v0.10.0) from GitHub.
+Install the [0.10.1 release](https://github.com/avansel/viewer/releases/tag/v0.10.1) from GitHub.
 
 ```sh
-npm install https://github.com/avansel/viewer/releases/download/v0.10.0/avansel-0.10.0.tgz
+npm install https://github.com/avansel/viewer/releases/download/v0.10.1/avansel-0.10.1.tgz
 ```
 
 Give the container a height. The viewer resizes with its container.

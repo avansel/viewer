@@ -1,3 +1,4 @@
+import { zoomContinuity } from './zoom-continuity.mjs'
 import { mouseHover } from './mouse-hover.mjs'
 import { strict as assert } from 'node:assert'
 import { resolve } from 'node:path'
@@ -177,6 +178,7 @@ for (const engine of engines) {
     }))
     assert.equal(memory.objects,1)
     assert(memory.textures>0 && memory.textures<=memory.meshes)
+    await zoomContinuity(p)
     await p.evaluate(()=>{v.sphere(fx.chart('superseded',1024,512)).sphere(first)})
     await until(()=>v.pano.get().isMesh && v.renderer.get().info.memory.textures===1)
     assert.equal(await p.evaluate(()=>v.pano.get().material.map.image.src===first),true)
@@ -184,12 +186,12 @@ for (const engine of engines) {
     const center=await p.evaluate(()=>v.screenToView(165,180))
     assert(Math.abs(center.lng-357)<1e-5 && Math.abs(center.lat-12)<1e-5)
     assert(await p.evaluate(()=>v.viewToScreen(v.getView()).visible))
-    assert.equal(await p.evaluate(()=>count.panoLoad),3)
+    assert.equal(await p.evaluate(()=>count.panoLoad),4)
     await p.evaluate(()=>{v.sphere(first,{align:'center'})})
-    await until(()=>count.panoLoad===4 && count.panoDetail>=3)
+    await until(()=>count.panoLoad===5 && count.panoDetail>=4)
     assert.equal(await p.evaluate(()=>v.pano.get().rotation.y),Math.PI/2)
     await p.evaluate(()=>{v.retry()})
-    await until(()=>count.panoLoad===5)
+    await until(()=>count.panoLoad===6)
     await animations(p)
     console.log(engine.name(), 'curves, camera, overlay channels and interruption passed')
     await p.evaluate(()=>{v.setScenes([
