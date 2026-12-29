@@ -11,6 +11,7 @@ const whole = {x:{min:0,max:1}, y:{min:0,max:1}}
 export class Multires {
   private instance = new Group()
   private faces = new Map<string, Group>()
+  private active = new Set<string>()
   private resolve: TileResolver
   private base: number
   private ready = false
@@ -82,13 +83,24 @@ export class Multires {
         for (const tile of existing.values()) tile.dispose()
       }
     }
+    // Keep the visible part of the outgoing level while the next one loads.
+    // Never fetch tiles on its behalf. An immediate reversal can reuse them.
+    this.active = active
     for (const [key, face] of this.faces) {
-      if (!active.has(key)) {
-        deleteSide(face)
-        this.faces.delete(key)
+      if (active.has(key)) continue
+      const level = Number(key.split('-')[0])
+      const bounds = faceBounds(face, level, frustum)
+      for (const tile of [...face.children] as Tile[]) {
+        if (!tile.loaded || !bounds || !tile.intersects(bounds)) tile.dispose()
       }
+      if (!face.children.length) this.drop(key, face)
     }
     this.checkLoaded()
+  }
+
+  private drop(key: string, face: Group) {
+    deleteSide(face)
+    this.faces.delete(key)
   }
 
   private checkLoaded() {
@@ -98,7 +110,14 @@ export class Multires {
       this.ready = true
       this.hooks.ready()
     }
-    if (this.ready && !this.detailed && !this.disposed && [...this.faces.values()].every(complete)) {
+    if (!this.ready || this.disposed) return
+    for (const key of this.active) if (!complete(this.faces.get(key))) return
+    // Commit in one turn before the next draw, also when the lower level
+    // was already loaded. A failed replacement leaves the old detail intact.
+    for (const [key, face] of this.faces) {
+      if (!this.active.has(key)) this.drop(key, face)
+    }
+    if (!this.detailed) {
       this.detailed = true
       this.hooks.detail()
     }
@@ -109,6 +128,7 @@ export class Multires {
     this.controls.canvas.removeEventListener('viewChanged', this.update)
     for (const face of this.faces.values()) deleteSide(face)
     this.faces.clear()
+    this.active.clear()
     this.instance.removeFromParent()
   }
 }

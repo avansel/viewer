@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+
+- Keep visible detail on screen while zooming in or out of a tiled panorama. Pending requests from abandoned levels are cancelled. A failed replacement keeps the previous visible tiles.
+
 ## 0.10.0
 
 - Add opt-in [mouse hover](https://avansel.github.io/examples/mouse-hover/) with adjustable angle and smoothing. The subtle movement respects reduced motion, tracks hotspots and leaves saved views unchanged.
