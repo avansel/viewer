@@ -11,6 +11,12 @@ import type Pano from './components/pano/Pano'
 import { screenToView, viewToScreen } from './components/projection'
 import Overlay from './components/hotspot/Overlay'
 import { sceneMap } from './components/tour'
+import { MediaScene } from './components/media/MediaScene'
+import { FlatTiles } from './components/media/FlatTiles'
+import { Insert } from './components/media/Insert'
+import { Mixer } from './components/media/Mixer'
+import { copyInsert, framing } from './components/media/options'
+import type { Framing, MediaInsert, TweenTiming } from '../../index'
 import { resolveArrival, copyLink, transitionOptions } from './components/navigation'
 import { SceneTransition, capture } from './systems/SceneTransition'
 import type { Arrival, GyroscopeOptions, LinkOptions, TourOptions, TransitionOptions } from '../../index'
@@ -31,6 +37,7 @@ export class Avansel {
   readonly renderer: Renderer
   readonly resizer: Resizer
   readonly canvas: HTMLCanvasElement
+  readonly audio: Mixer
   readonly camera: Camera
   readonly scene = new Scene()
   pano?: Pano
@@ -41,6 +48,7 @@ export class Avansel {
   private catalog = new Map<string, SceneSpec>()
   private sceneId: string | null = null
   private overlay: Overlay
+  private insert?: Insert
   private defaults: TourOptions = {}
   private transition: SceneTransition
 
@@ -52,6 +60,7 @@ export class Avansel {
     this.resizer = new Resizer(container, this.camera, this.renderer)
     this.loop = new Loop(this.camera, this.scene, this.renderer)
     this.controls = new Controls(this.camera, this.canvas, this.tweens)
+    this.audio = new Mixer(this.canvas, () => this.sceneId, () => this.controls.position().lng)
     this.loop.updatable.push(this.controls, this.tweens)
     this.overlay = new Overlay(this)
     this.transition = new SceneTransition(this.canvas, this.camera.get(), active => {
@@ -66,6 +75,7 @@ export class Avansel {
 
   private updateLimits = () => {
     if (this.pano) {
+      this.pano.flat?.resize()
       const c = this.pano.coverage
       const minimum = this.pano.minFov()
       // A narrow crop can fit entirely inside the normal zoom floor.
@@ -91,19 +101,24 @@ export class Avansel {
         if (this.pano || scene) {
           this.tweens.cancel()
           if (next !== this.pending) return
+          this.dismissInsert(false)
+          if (next !== this.pending) return
           this.overlay.clear()
         }
         const frame = this.pano && visit && !this.loop.suspended &&
           !this.renderer.get().getContext().isContextLost() && capture(this.canvas, () => this.render(), visit.effect)
         this.pano?.dispose()
+        this.audio.leaveScene()
         this.controls.stopDrag()
         this.pano = next
+        this.controls.flat = next.flat
         this.pending = undefined
         this.scene.add(next.get())
         this.updateLimits()
         this.catalog = catalog
         this.controls.gyro.recenter()
         this.sceneId = scene?.id ?? null
+        if (this.media) this.audio.attach(this.media)
         if (!scene && this.controls.fov < this.controls.fovMin) {
           this.controls.setView({fov:this.controls.fovMin})
         }
@@ -163,6 +178,73 @@ export class Avansel {
     return this.openScene(id, this.catalog, this.defaults, options)
   }
   getSceneId() { return this.sceneId }
+  get media() { return this.pano instanceof MediaScene ? this.pano.playback : null }
+  get insertMedia() { return this.insert?.playback ?? null }
+
+  private dismissInsert(restore: boolean) {
+    const old = this.insert
+    this.insert = undefined
+    old?.dispose(restore)
+  }
+
+  openMedia(insert: MediaInsert) {
+    if (!this.pano || this.destroyed) throw new Error('Media inserts require a loaded scene')
+    const spec = copyInsert(insert)
+    if (spec.placement === 'world' && this.pano.flat)
+      throw new Error('World placement requires a panorama')
+    this.transition.cancel()
+    this.closeMedia()
+    if (this.destroyed || this.insert) return this
+    if (spec.placement === 'overlay') this.tweens.cancel(this.controls)
+    this.insert = new Insert(this, spec)
+    if (this.insertMedia) this.audio.attach(this.insertMedia)
+    this.insert.open()
+    return this
+  }
+
+  closeMedia() { this.dismissInsert(true); return this }
+
+  getFraming() { return this.pano?.flat?.snapshot() ?? null }
+
+  private flatView() {
+    if (!this.pano?.flat) throw new Error('Framing requires a flat scene')
+    return this.pano.flat
+  }
+
+  setFraming(frame: Framing) {
+    const flat = this.flatView()
+    this.controls.stopDrag()
+    this.tweens.cancel(this.controls,'framing')
+    flat.set(frame)
+    this.render()
+    return this
+  }
+
+  resetFraming() {
+    const flat = this.flatView()
+    this.controls.stopDrag()
+    this.tweens.cancel(this.controls,'framing')
+    flat.reset()
+    this.render()
+    return this
+  }
+
+  animateFraming(frame: Omit<Framing,'fit'>, options: TweenTiming) {
+    const flat = this.flatView()
+    const start = flat.snapshot()
+    const end = framing({...start,...frame})
+    const {duration, delay, easing = 'easeInOutSine', onComplete, onCancel} = options
+    this.controls.stopDrag()
+    return this.tweens.start(this.controls,'framing',{
+      from:{x:start.x,y:start.y,zoom:start.zoom},
+      to:{x:end.x,y:end.y,zoom:Math.min(end.zoom,start.maxZoom)},
+      duration,delay,easing,onComplete,onCancel,
+      update:({x,y,zoom})=>{
+        flat.set({x:Math.max(0,Math.min(1,x)),y:Math.max(0,Math.min(1,y)),zoom:Math.max(1,zoom)})
+        if (!duration && !delay) this.render()
+      }
+    })
+  }
 
   private openScene(id: string, catalog: Map<string, SceneSpec>, defaults: TourOptions, options: LinkOptions) {
     const scene = catalog.get(id)
@@ -178,12 +260,16 @@ export class Avansel {
       const rect = this.canvas.getBoundingClientRect()
       if (point.visible) effect.center = {x:(point.x-rect.left)/rect.width,y:(point.y-rect.top)/rect.height}
     }
-    return this.load(hooks => scene.type === 'sphere'
-      ? new Sphere(scene.source, this.controls, hooks, scene.options ?? {})
-      : this.tiled(scene.levels, scene.source, hooks, scene.options), scene, catalog, {defaults, arrival, effect})
+    return this.load(hooks => {
+      if (scene.type === 'sphere') return new Sphere(scene.source, this.controls, hooks, scene.options ?? {})
+      if (scene.type === 'multires') return this.tiled(scene.levels, scene.source, hooks, scene.options)
+      if (scene.type === 'image' && 'levels' in scene) return new FlatTiles(scene,this.controls,hooks)
+      return new MediaScene(scene, this.controls, hooks)
+    }, scene, catalog, {defaults, arrival, effect})
   }
 
   addHotspot(marker: Hotspot) {
+    if (this.pano?.flat) throw new Error('Hotspots require a panorama')
     if (marker.target && !this.catalog.has(marker.target)) throw new Error('Unknown target: ' + marker.target)
     this.overlay.add(marker)
     return this
@@ -198,6 +284,7 @@ export class Avansel {
   removeHotspot(id: string) { this.overlay.remove(id); return this }
 
   addPolygon(area: Polygon) {
+    if (this.pano?.flat) throw new Error('Polygons require a panorama')
     if (area.target && !this.catalog.has(area.target)) throw new Error('Unknown target: ' + area.target)
     this.overlay.addPolygon(area)
     return this
@@ -282,7 +369,7 @@ export class Avansel {
   pauseAutoRotate() { this.controls.auto.pause(); return this }
   resumeAutoRotate() { this.controls.auto.resume(); return this }
   getAutoRotate() {
-    return this.controls.auto.status(this.loop.suspended || this.controls.gyro.active || this.transition.active)
+    return this.controls.auto.status(this.loop.suspended || this.controls.locked || !!this.controls.flat || this.controls.gyro.active || this.transition.active)
   }
 
   enableGyroscope(options?: GyroscopeOptions) {
@@ -321,6 +408,7 @@ export class Avansel {
     this.destroyed = true
     this.lastRequest = undefined
     this.stop()
+    this.dismissInsert(false)
     this.canvas.removeEventListener('viewChanged', this.updateLimits)
     this.transition.destroy()
     this.resizer.destroy()
@@ -329,6 +417,7 @@ export class Avansel {
     this.catalog.clear()
     this.pending?.dispose()
     this.pano?.dispose()
+    this.audio.dispose()
     this.pending = this.pano = undefined
     this.renderer.get().dispose()
     this.canvas.remove()

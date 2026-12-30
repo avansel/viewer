@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0
+
+- Zoom towards the pointer or pinch midpoint on flat photos and video. Share inertia with the panorama controls, animate panning and zoom, and load rectangular tile pyramids for large photographs.
+- Mix flat photos, standard video and mono 360° video with existing photo panoramas and tiled scenes. Drive each clip through its playback handle and events.
+- Open a photo or video in a dialog or place a screen inside a panorama. Choose a hotspot action or a host command.
+- Play independent scene and tour audio tracks with fades, language selection, stereo direction, background ducking and master volume. See the [media guide](https://avansel.github.io/documentation/#media).
+
 ## 0.11.0
 
 - Add optional spherical and cylindrical image bounds for cropped JPEGs. The visible frame stays within the photograph through zoom, pointer movement, resize and scene changes.

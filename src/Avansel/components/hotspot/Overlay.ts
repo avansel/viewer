@@ -1,12 +1,17 @@
 import { copyLink } from '../navigation'
+import { copyInsert } from '../media/options'
 import { copyPolygon, projectPolygon, contains } from './polygon'
 import type { Hotspot, Polygon } from '../../Types'
 import type { Avansel } from '../../Avansel'
 
-export function validateHotspot(marker: Hotspot) {
+export function copyHotspot(marker: Hotspot): Hotspot {
   if (!marker.id || !marker.label || !Number.isFinite(marker.lat) ||
       Math.abs(marker.lat) > 90 || !Number.isFinite(marker.lng))
     throw new TypeError('Each hotspot needs an id, label and valid lat/lng')
+  if (marker.insert && marker.target) throw new TypeError('Choose one hotspot action')
+  const copy = {...marker,...copyLink(marker)}
+  if (marker.insert !== undefined) copy.insert = copyInsert(marker.insert)
+  return copy
 }
 
 const svgNS = 'http://www.w3.org/2000/svg'
@@ -43,7 +48,7 @@ export default class Overlay {
   }
 
   add(marker: Hotspot) {
-    validateHotspot(marker)
+    const data = copyHotspot(marker)
     if (this.markers.has(marker.id)) throw new Error('Duplicate hotspot id: ' + marker.id)
     const button = document.createElement('button')
     button.type = 'button'
@@ -51,13 +56,15 @@ export default class Overlay {
     button.dataset.id = marker.id
     button.textContent = marker.label
     button.style.cssText = 'position:absolute;transform:translate(-50%,-50%);pointer-events:auto;touch-action:manipulation'
-    const item = {data:{...marker,...copyLink(marker)}, button}
+    const item = {data, button}
     button.addEventListener('click', () => {
       if (this.blocked || this.markers.get(item.data.id) !== item) return
       const {id, target} = item.data
       const detail = {id, target, sceneId:this.viewer.getSceneId()}
       const navigate = this.viewer.canvas.dispatchEvent(new CustomEvent('hotspotClick', {detail,cancelable:true}))
-      if (navigate && target && this.markers.get(id) === item) this.viewer.goToScene(target, item.data)
+      if (!navigate || this.markers.get(id) !== item) return
+      if (target) this.viewer.goToScene(target, item.data)
+      else if (item.data.insert) this.viewer.openMedia(item.data.insert)
     })
     this.markers.set(marker.id, item)
     this.root.append(button)
@@ -68,8 +75,7 @@ export default class Overlay {
     const item = this.markers.get(id)
     if (!item) throw new Error('Unknown hotspot: ' + id)
     const data = {...item.data,...changes,id}
-    validateHotspot(data)
-    item.data = {...data,...copyLink(data)}
+    item.data = copyHotspot(data)
     if (item.button.textContent !== data.label) item.button.textContent = data.label
     this.draw()
   }

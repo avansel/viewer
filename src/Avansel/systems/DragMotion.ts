@@ -10,6 +10,12 @@ const historyMs = 160
 const holdMs = 300
 export type DragSettings = { direct: boolean; gain: number; decayMs: number }
 
+// Both projection modes approach the target in field-of-view units.
+export const smoothing = (seconds: number) => 1 - Math.exp(-9 * seconds)
+export function approach(from: number, to: number, alpha: number, span: number) {
+  return alpha === 1 || Math.abs(to-from) < Math.max(1e-9,span/10000) ? to : from+(to-from)*alpha
+}
+
 // Project the grabbed ray back onto the pointer's new screen position.
 // With a level horizon and a perspective camera its elevation satisfies
 // sin(elevation) = (sin(pitch) + v*cos(pitch))/sqrt(1 + u*u + v*v).
@@ -108,7 +114,7 @@ export class DragMotion {
     // Event timestamps can have a different time origin from the render loop in WebKit.
     this.stamp = now
   }
-  advance(now: number, current: CameraPosition) {
+  advance(now: number, current: CameraPosition, bounds?: Velocity) {
     if (!this.velocity) return
     if (this.config.decayMs <= 0) {
       this.stop()
@@ -122,12 +128,15 @@ export class DragMotion {
     const friction = Math.exp(-dt / tau)
     const travel = (tau * (1 - friction)) / 1000
     const velocity = this.velocity
-    const next = {
-      ...current,
-      lat: clamp(current.lat + velocity.lat * travel, -89.99, 89.99),
-      lng: current.lng + velocity.lng * travel
+    const lat = current.lat + velocity.lat * travel
+    const lng = current.lng + velocity.lng * travel
+    const next = {...current,
+      lat: bounds ? clamp(lat,0,bounds.lat) : clamp(lat,-89.99,89.99),
+      lng: bounds ? clamp(lng,0,bounds.lng) : lng
     }
-    if (Math.abs(next.lat) >= 89.99) velocity.lat = 0
+    // Stop only the blocked component so diagonal motion can slide along an edge.
+    if (bounds ? lat<=0 || lat>=bounds.lat : Math.abs(next.lat)>=89.99) velocity.lat = 0
+    if (bounds && (lng<=0 || lng>=bounds.lng)) velocity.lng = 0
     velocity.lng *= friction
     velocity.lat *= friction
     if (Math.hypot(velocity.lng, velocity.lat) < current.fov * 0.008) this.stop()
