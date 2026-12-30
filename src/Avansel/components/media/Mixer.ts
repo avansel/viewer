@@ -2,7 +2,7 @@ import type { AudioMixer, AudioTrack, Direction, TrackSpec } from '../../../../i
 import { Transport, report } from './Transport'
 import { level, playbackOptions, time } from './options'
 
-function snapshot(spec: TrackSpec): TrackSpec {
+export function copyTrack(spec: TrackSpec): TrackSpec {
   if (!spec || typeof spec.id !== 'string' || !spec.id.trim() || typeof spec.source !== 'string' ||
       !spec.source.trim() || !['narration','music','ambience','effect'].includes(spec.kind))
     throw new TypeError('Expected a track id, source and kind')
@@ -148,6 +148,8 @@ export class Mixer implements AudioMixer {
       input.element.muted = input.muted || this.muted
       if (!nodes) input.element.volume = input.volume*this.volume
     }
+    const {muted,volume}=this
+    this.canvas.dispatchEvent(new CustomEvent('audioChange',{detail:{muted,volume}}))
   }
 
   setVolume(value: number) { this.gain = level(value); this.updateMaster() }
@@ -162,7 +164,7 @@ export class Mixer implements AudioMixer {
 
   addTrack(input: TrackSpec) {
     if (this.destroyed) throw new Error('Viewer has been destroyed')
-    const spec = snapshot(input)
+    const spec = copyTrack(input)
     if (this.tracks.has(spec.id)) throw new Error('Duplicate audio track: ' + spec.id)
     const track = new Track(spec,this)
     this.tracks.set(track.id,track)

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0
+
+- Synchronize source cuts, voice tracks, ambient sound and timed inserts on a seekable scene clock. Keep the last frame interactive while narration continues.
+- Direct panoramic or flat views with camera keyframes. Visitors can explore and return to the current point in the guided movement.
+- Display titles, directional labels and subtitles. Choose caption and narration languages independently.
+- Use ordered stops with manual waits, automatic playback, chapter selection and saved positions. Mount an optional toolbar or provide your own controls. Existing scenes retain their defaults.
+- Try the [guided tour](https://avansel.github.io/examples/guided-tour/) and [continuous sequence](https://avansel.github.io/examples/continuous/). The package includes small working examples and their media fixtures.
+
 ## 0.12.0
 
 - Zoom towards the pointer or pinch midpoint on flat photos and video. Share inertia with the panorama controls, animate panning and zoom, and load rectangular tile pyramids for large photographs.

@@ -1,6 +1,6 @@
 {
   "name": "avansel",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Interactive photos, video, 360° panoramas and virtual tours for the web",
   "keywords": [
     "threejs",
@@ -65,6 +65,16 @@
     "THREE-LICENSE.txt",
     "index.d.ts",
     "examples/convert.mjs",
+    "examples/timeline.html",
+    "examples/timeline.json",
+    "examples/timeline.md",
+    "examples/camera.md",
+    "examples/captions.md",
+    "examples/controls.md",
+    "examples/route.html",
+    "examples/route.md",
+    "examples/chart.webm",
+    "examples/tone.wav",
     "CHANGELOG.md"
   ],
   "types": "./index.d.ts"

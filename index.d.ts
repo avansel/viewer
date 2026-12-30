@@ -143,9 +143,162 @@ export interface InsertEventDetail {
   source: string
   state: 'opening' | 'ready' | 'closed'
 }
+/** Seconds. start/end are on the scene clock, in/out on the source clock. */
+export interface TimelineRange {
+  start?: number
+  end?: number
+  in?: number
+  out?: number
+}
+export type TimelineTrack = Omit<TrackSpec,'scope'|'offset'> & TimelineRange & {
+  /** Only for untrimmed looping ambience that runs up to the scene end. */
+  continueAfterEnd?: boolean
+}
+export type TextCue = {
+  id:string
+  start:number
+  end:number
+  text:string
+  fadeIn?:number
+  fadeOut?:number
+} & ({type:'caption'; language:string} | {type:'title'|'description'} | ({type:'label'} & Direction))
+export interface CaptionSettings {
+  readonly enabled:boolean
+  readonly language:string | null
+  readonly languages:readonly string[]
+  setEnabled(enabled:boolean):void
+  /** Null restores the scene default. Voice selection is independent. */
+  setLanguage(language:string|null):void
+}
+/** A marker identifies an interval for the host. Inserts and text display automatically. */
+export type TimelineCue = {id: string; start: number; end: number} & (
+  {type: 'marker'} |
+  TextCue |
+  {type: 'insert'; insert: MediaInsert; in?: number; out?: number}
+)
+export type CameraMode = 'guided' | 'scripted' | 'free'
+export type Crop = Required<Pick<Framing,'x'|'y'|'zoom'>>
+export type CameraKeyframe = {
+  time: number
+  hold?: number
+  /** Curve for the move into this frame. */
+  easing?: EasingName
+} & ((CameraPosition & {longitude?: 'shortest' | 'direct'}) | Crop)
+export interface CameraTrack {
+  mode?: CameraMode
+  keyframes: CameraKeyframe[]
+  returnDuration?: number
+}
+export interface GuideCamera {
+  readonly mode: CameraMode
+  readonly returning: boolean
+  freeLook(): void
+  returnToGuide(seconds?: number): void
+}
+export interface GuideChange {
+  sceneId: string
+  mode: CameraMode
+  returning: boolean
+  reason: 'start' | 'pointer' | 'wheel' | 'host' | 'reduced-motion' | 'return' | 'joined' | 'end'
+}
+export interface TimelineSpec {
+  duration: number
+  camera?: CameraTrack
+  captionLanguage?: string
+  video?: TimelineRange
+  tracks?: TimelineTrack[]
+  cues?: TimelineCue[]
+}
+export type TimelineState = 'paused' | 'buffering' | 'playing' | 'suspended' | 'ended'
+export interface TimelineSnapshot {
+  readonly sceneId: string
+  readonly currentTime: number
+  readonly duration: number
+  readonly state: TimelineState
+  readonly activeCueIds: readonly string[]
+}
+export interface SceneTimeline extends TimelineSnapshot {
+  readonly camera: GuideCamera | null
+  readonly paused: boolean
+  readonly ended: boolean
+  play(): Promise<void>
+  pause(): void
+  resume(): Promise<void>
+  replay(): Promise<void>
+  /** Clamp to the scene. Preserve play intent except when seeking to the end. */
+  seek(seconds: number): void
+}
+export interface TimelineError {
+  sceneId: string
+  role: 'scene' | 'insert' | 'track' | 'audio'
+  id?: string
+  error: unknown
+}
+export type AdvancePolicy='manual'|'auto'
+export interface RouteStep {
+  id:string
+  sceneId:string
+  title?:string
+  advance?:AdvancePolicy
+}
+export interface RouteSpec {
+  steps:RouteStep[]
+  policy?:AdvancePolicy
+}
+export interface Bookmark {stepId:string; time:number}
+export interface ControlsOptions {
+  /** Seconds before hiding during playback. Zero keeps the toolbar visible. */
+  autoHide?:number
+}
+export interface PlaybackControls {
+  readonly element:HTMLElement
+  show():void
+  hide():void
+  destroy():void
+}
+export interface RouteSnapshot {
+  state:TimelineState|'waiting'|'finished'|'off-route'|'loading'|'error'
+  step:Readonly<RouteStep>|null
+  index:number
+  count:number
+  policy:AdvancePolicy
+  advance:AdvancePolicy
+  waiting:boolean
+  canNext:boolean
+  canPrevious:boolean
+  time:number
+  duration:number
+  globalTime:number
+  globalDuration:number
+}
+export interface TourRoute {
+  readonly steps:readonly Readonly<RouteStep>[]
+  readonly snapshot:Readonly<RouteSnapshot>
+  setPolicy(policy:AdvancePolicy):void
+  play():Promise<void>
+  pause():void
+  replay():Promise<void>
+  next():boolean
+  previous():boolean
+  goTo(stepId:string,play?:boolean):void
+  seek(seconds:number):void
+  seekGlobal(seconds:number):void
+  save():Bookmark|null
+  resume(bookmark:Bookmark,play?:boolean):void
+}
 export type MediaEventMap = {
   [K in 'mediaReady' | 'mediaChange' | 'mediaEnded' | 'mediaBlocked' | 'mediaError']: CustomEvent<MediaEventDetail>
 } & {
+  [K in 'timelineChange' | 'timelineTime' | 'timelineCues' | 'timelineEnded']: CustomEvent<TimelineSnapshot>
+} & {
+  timelineError: CustomEvent<TimelineError>
+  routeChange: CustomEvent<Readonly<RouteSnapshot>>
+  routeTime: CustomEvent<Readonly<RouteSnapshot>>
+  audioChange: CustomEvent<{muted:boolean;volume:number}>
+  guideChange: CustomEvent<GuideChange>
+  guideInterrupted: CustomEvent<GuideChange>
+  captionChange: CustomEvent<{enabled:boolean;language:string|null;languages:readonly string[]}>
+  textChange: CustomEvent<{sceneId:string;cues:readonly TextCue[]}>
   insertChanged: CustomEvent<InsertEventDetail>
   framingChanged: CustomEvent<FramingState>
 }
@@ -207,6 +360,8 @@ export interface Hotspot extends Direction, LinkOptions {
 export interface Polygon extends LinkOptions { id: string; label: string; vertices: Direction[]; target?: string }
 export type SceneSpec = {
   id: string
+  /** Opt in to a single, initially paused scene clock. */
+  timeline?: TimelineSpec
   northLng?: number
   view?: Partial<CameraPosition>
   hotspots?: Hotspot[]
@@ -315,10 +470,18 @@ export class Avansel {
   screenToView(clientX: number, clientY: number): Direction & {x: number; y: number; z: number}
   viewToScreen(direction: Direction): {x: number; y: number; visible: boolean}
   setScenes(scenes: SceneSpec[], start?: string | TourOptions, defaults?: TourOptions): this
+  /** Load the first stop paused. Each route scene needs a timeline. */
+  setRoute(scenes: SceneSpec[], route: RouteSpec, defaults?: TourOptions): this
+  readonly route: TourRoute | null
+  /** Mount an optional, keyboard-accessible toolbar for the current route. */
+  mountControls(options?:ControlsOptions):PlaybackControls
   goToScene(id: string, options?: LinkOptions): this
   getSceneId(): string | null
   /** Video for the committed scene. Remains available on the final frame. */
   readonly media: Playback | null
+  /** Available after the guided scene commits. Read again on sceneChanged. */
+  readonly timeline: SceneTimeline | null
+  readonly captions: CaptionSettings
   readonly audio: AudioMixer
   readonly insertMedia: Playback | null
   openMedia(insert: MediaInsert): this

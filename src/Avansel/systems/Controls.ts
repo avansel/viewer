@@ -22,6 +22,7 @@ export default class Controls {
   readonly auto = new AutoRotate()
   readonly gyro: Gyroscope
   transitioning = false
+  guide?: { readonly mode: string, interrupt(reason: 'pointer'|'wheel'):void }
   locked = false
   flat?: FlatView
   private viewJob?: TweenHandle
@@ -214,10 +215,11 @@ export default class Controls {
   }
 
   private down = (e: PointerEvent) => {
-    if (this.locked || (this.flat && this.transitioning)) return
+    if (this.locked || this.guide?.mode==='scripted' || (this.flat && this.transitioning)) return
     if (this.captureLossTimer !== undefined) this.reset()
     if (e.button !== 0 || this.pointers.size >= 2) return
     e.preventDefault()
+    this.guide?.interrupt('pointer')
     this.flat?.stop()
     this.auto.interrupt()
     this.motion.stop()
@@ -250,7 +252,7 @@ export default class Controls {
   private move = (e: PointerEvent) => {
     if (this.locked) return
     if (!this.pointers.has(e.pointerId)) {
-      if (!this.flat && this.hover.enabled && e.pointerType === 'mouse' && !e.buttons && !this.isInteracting &&
+      if (!this.guide && !this.flat && this.hover.enabled && e.pointerType === 'mouse' && !e.buttons && !this.isInteracting &&
           !this.transitioning && !this.gyro.active && !this.motion.moving &&
           this.viewJob?.state !== 'running' && this.viewJob?.state !== 'paused') {
         this.hover.point(e.clientX, e.clientY, this.canvas.getBoundingClientRect())
@@ -378,6 +380,20 @@ export default class Controls {
     else this.motion.stop()
   }
 
+  takeCamera() {
+    this.stopDrag()
+    this.target = this.current()
+    this.auto.interrupt()
+    this.gyro.recenter()
+    this.tweens.cancel(this)
+  }
+
+  showCamera(view: CameraPosition) {
+    this.target = {lng:normLng(view.lng),lat:normLat(view.lat),
+      fov:MathUtils.clamp(view.fov,this.fovMin,this.fovMax)}
+    this.apply(1)
+  }
+
   private reset = () => {
     this.flat?.stop()
     this.clearHover()
@@ -394,7 +410,8 @@ export default class Controls {
     if (this.locked || (this.flat && this.transitioning)) return
     e.preventDefault()
     e.stopPropagation()
-    if (!e.deltaY) return
+    if (!e.deltaY || this.guide?.mode==='scripted') return
+    this.guide?.interrupt('wheel')
     this.hover.leave()
     this.auto.interrupt()
     this.motion.stop()
@@ -407,7 +424,7 @@ export default class Controls {
   }
 
   tick(delta: number) {
-    if (this.transitioning || this.locked) return
+    if (this.guide || this.transitioning || this.locked) return
     if (this.flat) return this.flat.tick(delta)
     if (this.gyro.active && (this.isInteracting || this.motion.moving ||
         this.target.lng !== this.lng || this.target.lat !== this.lat)) this.gyro.recenter()
