@@ -32,20 +32,21 @@ section{position:absolute;bottom:calc(16px + env(safe-area-inset-bottom));left:5
 section.idle{opacity:0;pointer-events:none}
 .row,button,label{display:flex;align-items:center;gap:6px}
 .row+.row{margin-top:4px}
-.row:first-of-type{border-bottom:1px solid #ffffff24;padding-bottom:6px}
+.row:first-of-type{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,auto);border-bottom:1px solid #ffffff24;padding-bottom:6px}
 label,button,select{font:inherit;color:inherit;cursor:pointer;white-space:nowrap;border:none;min-width:0;touch-action:manipulation}
 button,label{border-radius:44px;background:none;justify-content:center;min-height:40px;padding:0 9px}
 button:hover,label:hover{background:#fff2}
 button:disabled{opacity:.32;cursor:default;background:none}
 button:focus-visible,input:focus-visible,label:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 button svg,label svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-label{position:relative;padding:0 8px}
+label{position:relative;padding:0 8px;overflow:hidden}
 label svg{width:15px;color:#c4d5d8}
-select{position:absolute;inset:0;width:100%;height:100%;opacity:0}
-#chapter{font-weight:640;font-size:15px;justify-content:flex-start;flex:1;margin-right:auto;max-width:max-content}
-#name{overflow:hidden;text-overflow:ellipsis}
+select{position:absolute;inset:0;appearance:none;margin:0;padding:0;width:100%;height:100%;max-width:100%;opacity:0}
+#chapter{font-weight:640;font-size:15px;justify-content:flex-start;justify-self:start;width:100%;max-width:max-content}
+#name,#language span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#language span{max-width:5em}
 #count{font-size:12px;color:var(--accent);font-weight:700;letter-spacing:.055em;margin-right:4px;font-variant-numeric:tabular-nums}
-#setting{margin-left:auto;font-size:13px}
+#setting{font-size:13px}
 #guide,#cc{font-size:13px;font-weight:640}
 button[aria-pressed=true]{color:var(--accent);background:#d2fff313}
 #play,#next.ready{background:var(--accent);color:#092820;font-weight:720;min-width:46px;height:46px}
@@ -56,7 +57,7 @@ button[aria-pressed=true]{color:var(--accent);background:#d2fff313}
 #next.ready::before{content:'Next'}
 #play:hover,#next.ready:hover{filter:brightness(1.08)}
 time{font-size:13px;font-variant-numeric:tabular-nums;padding:0 4px;color:#d8e2e5}
-input{appearance:none;min-width:0;height:36px;margin:0;background:none;cursor:pointer;accent-color:var(--accent)}
+input{appearance:none;min-width:0;height:36px;margin:0;padding:0;border:0;background:none;cursor:pointer;accent-color:var(--accent)}
 input::-webkit-slider-runnable-track{background:linear-gradient(90deg,var(--accent) var(--fill),#ffffff45 var(--fill));border-radius:6px;height:5px}
 input::-webkit-slider-thumb{appearance:none;border-radius:50%;background:white;width:13px;height:13px;margin-top:-4px}
 input::-moz-range-track{height:5px;background:#ffffff45;border-radius:6px}
@@ -66,14 +67,14 @@ input::-moz-range-thumb{border:none;width:13px;height:13px;background:white}
 #level{width:74px}
 #alert{position:absolute;bottom:100%;left:0;padding:8px 12px;border-radius:12px;background:#11202bf5;font-size:13px}
 #alert:empty,.sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;padding:0}
-@container(max-width:690px){
+@container(max-width:760px){
  section{padding:6px 9px 9px;width:calc(100% - 18px);bottom:calc(9px + env(safe-area-inset-bottom));border-radius:18px}
  .row{gap:1px}button,label{padding:0 6px}#level,#guide span{display:none}
  #play,#next.ready{height:40px;min-width:40px}
  #chapter{font-size:13px;gap:4px}#setting,#guide,#cc{font-size:12px}time{font-size:11px}
 }
 @container(max-width:470px){
- #count{display:none}#setting{gap:1px}#next.ready::before{content:none}
+ #count{display:none}#setting,#language{gap:1px}#language span{max-width:2.5em}#next.ready::before{content:none}
  #next.ready{padding:0 5px;min-width:32px}button{padding:0 5px}
  #next,#back,#replay{min-width:31px}
  #elapsed{padding-left:6px}#total{display:none}

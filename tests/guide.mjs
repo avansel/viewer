@@ -225,7 +225,11 @@ export async function testToolbar(browser) {
     for(const [width,height] of [[320,588],[375,810],[844,390],[1280,760]]){
       await page.setViewportSize({width,height})
       await page.waitForTimeout(90)
-      await check(()=>[...ui.element.shadowRoot.querySelectorAll('.row')].every(row=>row.scrollWidth<=row.clientWidth+1))
+      const rows=await page.evaluate(()=>[...ui.element.shadowRoot.querySelectorAll('.row')].map(row=>({
+        width:row.clientWidth,scroll:row.scrollWidth,
+        children:[...row.children].map(el=>[el.id,el.clientWidth,el.scrollWidth])
+      })))
+      assert.ok(rows.every(row=>row.scroll<=row.width+1),JSON.stringify({width,rows}))
       await check(()=>document.querySelector('.avansel-caption').getBoundingClientRect().bottom <
         ui.element.shadowRoot.querySelector('section').getBoundingClientRect().top)
     }
