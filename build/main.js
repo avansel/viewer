@@ -31494,7 +31494,6 @@ class Transport {
         this.notify('loopchange');
     }
     async play() {
-        this.cancelRewind?.();
         this.load();
         try {
             await this.element.play();
@@ -31505,10 +31504,9 @@ class Transport {
             throw error;
         }
     }
-    pause() { this.check(); this.cancelRewind?.(); this.element.pause(); }
+    pause() { this.check(); this.element.pause(); }
     seek(seconds) {
         time(seconds);
-        this.cancelRewind?.();
         this.load();
         if (!this.element.readyState)
             this.pendingTime = seconds;
@@ -31517,37 +31515,21 @@ class Transport {
             this.element.currentTime = Number.isFinite(this.duration) ? Math.min(seconds, this.duration) : seconds;
         }
     }
-    async replay() {
+    replay() {
+        this.check();
         const media = this.element;
-        const atEnd = media.ended || (media.duration > 0 && media.currentTime >= media.duration);
-        this.seek(0);
-        // WebKit can still deliver the end-of-stream pause while rewinding, aborting
-        // an immediate play(). Keep initial playback synchronous with the gesture.
-        if (atEnd && media.seeking) {
-            const wait = new AbortController();
-            const { signal } = wait;
-            try {
-                await new Promise((resolve, reject) => {
-                    this.cancelRewind = () => {
-                        wait.abort();
-                        reject(new DOMException('Replay cancelled', 'AbortError'));
-                    };
-                    media.addEventListener('seeked', () => resolve(), { signal });
-                    media.addEventListener('error', () => reject(media.error), { signal });
-                });
-                if (signal.aborted)
-                    throw new DOMException('Replay cancelled', 'AbortError');
-            }
-            finally {
-                if (!signal.aborted)
-                    this.cancelRewind = undefined;
-                wait.abort();
-            }
+        // After end-of-stream WebKit can abort play() or leave a seek to zero
+        // pending indefinitely. Reset the same decoder element at EOF, retaining
+        // its audio graph and controls. Keep play() inside the user gesture.
+        if (media.ended || (media.paused && media.duration > 0 && media.currentTime >= media.duration)) {
+            this.pendingTime = undefined;
+            media.load();
         }
+        else
+            this.seek(0);
         return this.play();
     }
     dispose() {
-        this.cancelRewind?.();
         this.events.abort();
         this.disconnect?.();
         this.output = this.disconnect = undefined;
