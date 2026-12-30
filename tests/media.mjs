@@ -13,6 +13,17 @@ export async function testMedia(browser) {
   const errors = []
   const touch = browser.browserType().name() !== 'firefox'
   const page = await browser.newPage({hasTouch:touch})
+  // A pending HTMLMediaElement.play() never hits the waitForFunction timeout.
+  // Surface the last events even when the browser does not settle its promise.
+  const diagnostics = () => page.evaluate(()=>({
+    events:window.events?.slice(-10).map(e=>[e.name,e.event,e.sceneId,e.time,e.error?.message]),
+    clock:window.v?.media && [v.media.currentTime,v.media.duration,v.media.paused,v.media.ended],
+    context:window.sound?.context?.state
+  }))
+  const watchdog = setTimeout(async()=>{
+    console.error('Media test stalled',await diagnostics().catch(()=>errors))
+    await page.close()
+  },45000)
   const activate = locator => touch ? locator.tap() : locator.click()
   page.on('pageerror',e=>errors.push(e.message))
   const until = fn => page.waitForFunction(fn, null, {timeout:6000})
@@ -164,13 +175,10 @@ export async function testMedia(browser) {
     assert.deepEqual(errors,[])
     console.log('Media playback, resize, navigation, projection and teardown passed')
   } catch (error) {
-    console.error(errors,await page.evaluate(()=>({
-      events:window.events?.slice(-10).map(e=>[e.name,e.event,e.sceneId,e.time,e.error?.message]),
-      clock:window.v?.media && [v.media.currentTime,v.media.duration,v.media.paused,v.media.ended],
-      context:window.sound?.context?.state
-    })))
+    if (!page.isClosed()) console.error(errors,await diagnostics())
     throw error
   } finally {
+    clearTimeout(watchdog)
     await page.close()
     const closed = once(server,'close')
     server.close()
