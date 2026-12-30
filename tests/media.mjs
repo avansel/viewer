@@ -25,7 +25,7 @@ export async function testMedia(browser) {
       window.v = new Avansel(host).withTween(false).start()
       window.events = []
       for (const name of ['mediaReady','mediaBlocked','mediaEnded','mediaError','mediaChange','panoError','sceneChanged']) {
-        v.canvas.addEventListener(name,e=>events.push({name,...e.detail}))
+        v.canvas.addEventListener(name,e=>events.push({name,...e.detail,time:e.detail.playback?.currentTime}))
       }
       window.clip = '/examples/chart.webm'
       window.photo = chart('Photo',512,256)
@@ -117,10 +117,11 @@ export async function testMedia(browser) {
     await page.evaluate(async()=>{
       window.orientation=v.pano.get().rotation.y
       v.media.setMuted(true)
-      v.media.setLoop(true)
       await v.media.play()
     })
-    await until(()=>v.media.currentTime>.05)
+    await until(()=>v.media.currentTime>.05 && !v.media.paused)
+    await page.evaluate(()=>v.media.setLoop(true))
+    assert.ok(await page.evaluate(()=>v.media.loop && v.media.element.loop))
     await page.mouse.move(60,140)
     await page.mouse.down()
     await page.mouse.move(170,140,{steps:4})
@@ -160,7 +161,11 @@ export async function testMedia(browser) {
     assert.deepEqual(errors,[])
     console.log('Media playback, resize, navigation, projection and teardown passed')
   } catch (error) {
-    console.error(errors,await page.evaluate(()=>window.events?.slice(-5).map(e=>[e.name,e.event,e.sceneId,e.error?.message])))
+    console.error(errors,await page.evaluate(()=>({
+      events:window.events?.slice(-10).map(e=>[e.name,e.event,e.sceneId,e.time,e.error?.message]),
+      clock:window.v?.media && [v.media.currentTime,v.media.duration,v.media.paused,v.media.ended],
+      context:window.sound?.context?.state
+    })))
     throw error
   } finally {
     await page.close()
