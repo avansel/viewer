@@ -29830,13 +29830,14 @@ class Controls {
         this.moved = false;
         this.listeners = new AbortController();
         this.down = (e) => {
-            if (this.locked || (this.flat && this.transitioning))
+            if (this.locked || this.guide?.mode === 'scripted' || (this.flat && this.transitioning))
                 return;
             if (this.captureLossTimer !== undefined)
                 this.reset();
             if (e.button !== 0 || this.pointers.size >= 2)
                 return;
             e.preventDefault();
+            this.guide?.interrupt('pointer');
             this.flat?.stop();
             this.auto.interrupt();
             this.motion.stop();
@@ -29858,7 +29859,7 @@ class Controls {
             if (this.locked)
                 return;
             if (!this.pointers.has(e.pointerId)) {
-                if (!this.flat && this.hover.enabled && e.pointerType === 'mouse' && !e.buttons && !this.isInteracting &&
+                if (!this.guide && !this.flat && this.hover.enabled && e.pointerType === 'mouse' && !e.buttons && !this.isInteracting &&
                     !this.transitioning && !this.gyro.active && !this.motion.moving &&
                     this.viewJob?.state !== 'running' && this.viewJob?.state !== 'paused') {
                     this.hover.point(e.clientX, e.clientY, this.canvas.getBoundingClientRect());
@@ -29921,8 +29922,9 @@ class Controls {
                 return;
             e.preventDefault();
             e.stopPropagation();
-            if (!e.deltaY)
+            if (!e.deltaY || this.guide?.mode === 'scripted')
                 return;
+            this.guide?.interrupt('wheel');
             this.hover.leave();
             this.auto.interrupt();
             this.motion.stop();
@@ -30161,8 +30163,20 @@ class Controls {
         else
             this.motion.stop();
     }
+    takeCamera() {
+        this.stopDrag();
+        this.target = this.current();
+        this.auto.interrupt();
+        this.gyro.recenter();
+        this.tweens.cancel(this);
+    }
+    showCamera(view) {
+        this.target = { lng: normLng(view.lng), lat: normLat(view.lat),
+            fov: MathUtils.clamp(view.fov, this.fovMin, this.fovMax) };
+        this.apply(1);
+    }
     tick(delta) {
-        if (this.transitioning || this.locked)
+        if (this.guide || this.transitioning || this.locked)
             return;
         if (this.flat)
             return this.flat.tick(delta);
@@ -31191,6 +31205,853 @@ class Overlay {
     }
 }
 
+function report(canvas, origin, playback, event, error) {
+    const detail = { ...origin, playback, event, error };
+    const type = event === 'blocked' ? 'mediaBlocked' : event === 'error' ? 'mediaError' :
+        event === 'ended' ? 'mediaEnded' : event === 'ready' ? 'mediaReady' : 'mediaChange';
+    canvas.dispatchEvent(new CustomEvent(type, { detail }));
+}
+// Shared clock for a video surface, an insert or an independent audio track.
+// Starting a request is separate from play so a deferred poster needs no decoder.
+class Transport {
+    constructor(element, source, options, notify, offset) {
+        this.element = element;
+        this.source = source;
+        this.notify = notify;
+        this.events = new AbortController();
+        this.requested = false;
+        element.crossOrigin = 'anonymous';
+        element.preload = 'auto';
+        element.loop = options.loop ?? false;
+        this.gain = options.volume ?? 1;
+        this.silent = options.muted ?? false;
+        this.pendingTime = offset;
+        this.applyLevel();
+        const { signal } = this.events;
+        element.addEventListener('loadedmetadata', () => {
+            if (this.pendingTime !== undefined)
+                this.seek(this.pendingTime);
+        }, { signal });
+        for (const name of ['loadedmetadata', 'durationchange', 'play', 'playing', 'waiting', 'pause', 'seeking',
+            'seeked', 'timeupdate', 'ended', 'error']) {
+            element.addEventListener(name, () => this.notify(name, element.error ?? undefined), { signal });
+        }
+    }
+    check() {
+        if (this.events.signal.aborted)
+            throw new Error('Playback has been disposed');
+    }
+    load() {
+        this.check();
+        if (!this.requested) {
+            this.requested = true;
+            this.element.src = this.source;
+        }
+    }
+    get paused() { return this.element.paused; }
+    get ended() { return this.element.ended; }
+    get duration() { return this.element.duration; }
+    get currentTime() { return this.pendingTime ?? this.element.currentTime; }
+    get volume() { return this.gain; }
+    get muted() { return this.silent; }
+    get loop() { return this.element.loop; }
+    route(output, disconnect) {
+        this.output = output;
+        this.disconnect = disconnect;
+        this.applyLevel();
+    }
+    applyLevel(seconds = 0) {
+        if (this.output)
+            return this.output(seconds);
+        this.element.muted = this.silent;
+        this.element.volume = this.gain;
+    }
+    setVolume(value) { this.changeLevel(value, 0); }
+    changeLevel(value, seconds) {
+        this.check();
+        this.gain = level(value);
+        this.applyLevel(seconds);
+        this.notify('volumechange');
+    }
+    setMuted(muted) {
+        this.check();
+        this.silent = !!muted;
+        this.applyLevel();
+        this.notify('volumechange');
+    }
+    setLoop(loop) {
+        this.check();
+        this.element.loop = loop;
+        this.notify('loopchange');
+    }
+    async play() {
+        this.load();
+        try {
+            await this.element.play();
+        }
+        catch (error) {
+            if (!this.events.signal.aborted && error.name !== 'AbortError' && !this.element.error)
+                this.notify(error.name === 'NotAllowedError' ? 'blocked' : 'error', error);
+            throw error;
+        }
+    }
+    pause() { this.check(); this.element.pause(); }
+    seek(seconds) {
+        time(seconds);
+        this.load();
+        if (!this.element.readyState)
+            this.pendingTime = seconds;
+        else {
+            this.pendingTime = undefined;
+            this.element.currentTime = Number.isFinite(this.duration) ? Math.min(seconds, this.duration) : seconds;
+        }
+    }
+    replay() {
+        this.check();
+        const media = this.element;
+        // After end-of-stream WebKit can abort play() or leave a seek to zero
+        // pending indefinitely. Reset the same decoder element at EOF, retaining
+        // its audio graph and controls. Keep play() inside the user gesture.
+        if (media.ended || (media.paused && media.duration > 0 && media.currentTime >= media.duration)) {
+            this.pendingTime = undefined;
+            media.load();
+        }
+        else
+            this.seek(0);
+        return this.play();
+    }
+    dispose() {
+        this.events.abort();
+        this.disconnect?.();
+        this.output = this.disconnect = undefined;
+        this.notify = () => { };
+        this.element.pause();
+        this.element.removeAttribute('src');
+        this.element.load();
+    }
+}
+
+function copyTrack(spec) {
+    if (!spec || typeof spec.id !== 'string' || !spec.id.trim() || typeof spec.source !== 'string' ||
+        !spec.source.trim() || !['narration', 'music', 'ambience', 'effect'].includes(spec.kind))
+        throw new TypeError('Expected a track id, source and kind');
+    if (spec.scope !== undefined && !['scene', 'tour'].includes(spec.scope))
+        throw new TypeError('Invalid track scope');
+    if (spec.language !== undefined &&
+        (spec.kind !== 'narration' || typeof spec.language !== 'string' || !spec.language.trim()))
+        throw new TypeError('Only narration supports a language');
+    playbackOptions(spec);
+    if (spec.offset !== undefined)
+        time(spec.offset);
+    const d = spec.direction;
+    if (d !== undefined && (!d || ![d.lat, d.lng].every(Number.isFinite) || Math.abs(d.lat) > 90))
+        throw new RangeError('Invalid audio direction');
+    return { ...spec, direction: d && { ...d } };
+}
+function stereo(direction, heading) {
+    return Math.sin((direction.lng - heading) * Math.PI / 180) * Math.cos(direction.lat * Math.PI / 180);
+}
+function ramp(param, value, seconds, now) {
+    const current = param.value;
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(seconds ? current : value, now);
+    if (seconds)
+        param.linearRampToValueAtTime(value, now + seconds);
+}
+class Track extends Transport {
+    get id() { return this.spec.id; }
+    constructor(spec, mixer) {
+        super(new Audio(), spec.source, spec, (event, error) => mixer.changed(this, event, error), spec.offset);
+        this.spec = spec;
+        this.mixer = mixer;
+        this.speaking = false;
+    }
+    async play() {
+        this.check();
+        if (!this.mixer.unlocked || !this.mixer.selected(this)) {
+            const reason = this.mixer.unlocked ? 'Inactive narration language' : 'Call audio.unlock() from a user gesture';
+            const error = new DOMException(reason, 'NotAllowedError');
+            this.notify('blocked', error);
+            throw error;
+        }
+        return super.play();
+    }
+    fadeTo(volume, seconds) {
+        if (!this.mixer.unlocked)
+            throw new Error('Unlock audio before fading');
+        this.changeLevel(volume, time(seconds));
+    }
+}
+// Keep native video output. WebKit can decode WebM while handing only silence to
+// MediaElementAudioSourceNode. Master mute and gain cover both output paths.
+class Mixer {
+    constructor(canvas, sceneId, heading) {
+        this.canvas = canvas;
+        this.sceneId = sceneId;
+        this.heading = heading;
+        this.tracks = new Map();
+        this.inputs = new Map();
+        this.gain = 1;
+        this.silent = false;
+        this.locale = null;
+        this.duck = false;
+        this.reduction = .25;
+        this.fade = .2;
+        this.destroyed = false;
+        this.pan = () => {
+            for (const track of this.tracks.values()) {
+                const node = this.inputs.get(track)?.pan;
+                if (node)
+                    node.pan.setTargetAtTime(stereo(track.spec.direction, this.heading()), this.context.currentTime, .02);
+            }
+        };
+        canvas.addEventListener('viewChanged', this.pan);
+    }
+    get volume() { return this.gain; }
+    get muted() { return this.silent; }
+    get language() { return this.locale; }
+    get ducked() { return this.duck; }
+    get unlocked() { return !this.destroyed && this.context?.state === 'running' && !!this.master; }
+    async unlock() {
+        if (this.destroyed)
+            throw new Error('Viewer has been destroyed');
+        const ctx = this.context ?? (this.context = new AudioContext());
+        if (ctx.state !== 'running') {
+            // Browsers can leave resume pending indefinitely when user activation is missing.
+            let timer;
+            try {
+                await Promise.race([ctx.resume(), new Promise((_, reject) => {
+                        timer = setTimeout(() => reject(new DOMException('Audio needs a user gesture', 'NotAllowedError')), 2000);
+                    })]);
+            }
+            finally {
+                clearTimeout(timer);
+            }
+        }
+        if (this.destroyed || ctx.state !== 'running')
+            throw new Error('Audio is unavailable');
+        if (this.master)
+            return;
+        this.master = ctx.createGain();
+        this.background = ctx.createGain();
+        this.background.connect(this.master);
+        this.master.connect(ctx.destination);
+        for (const input of this.inputs.keys())
+            this.connect(input);
+        this.updateMaster();
+        this.pan();
+    }
+    connect(input) {
+        if (!(input instanceof Track))
+            return;
+        const ctx = this.context;
+        const spec = input.spec;
+        const source = ctx.createMediaElementSource(input.element);
+        const gain = ctx.createGain();
+        const pan = spec.direction ? ctx.createStereoPanner() : undefined;
+        if (pan)
+            source.connect(pan).connect(gain);
+        else
+            source.connect(gain);
+        gain.connect(spec.kind === 'music' || spec.kind === 'ambience' ? this.background : this.master);
+        this.inputs.set(input, { source, gain, pan });
+        this.apply(input, 0);
+    }
+    attach(input) {
+        this.inputs.set(input, null);
+        if (this.master)
+            this.connect(input);
+        input.route(seconds => this.apply(input, seconds), () => {
+            const nodes = this.inputs.get(input);
+            nodes?.source.disconnect();
+            nodes?.pan?.disconnect();
+            nodes?.gain.disconnect();
+            this.inputs.delete(input);
+        });
+    }
+    apply(input, seconds) {
+        const nodes = this.inputs.get(input);
+        input.element.muted = input.muted || this.muted;
+        input.element.volume = nodes ? 1 : input.volume * this.volume;
+        if (nodes)
+            ramp(nodes.gain.gain, input.volume, seconds, this.context.currentTime);
+    }
+    updateMaster() {
+        if (this.master)
+            this.master.gain.value = this.muted ? 0 : this.volume;
+        for (const [input, nodes] of this.inputs) {
+            input.element.muted = input.muted || this.muted;
+            if (!nodes)
+                input.element.volume = input.volume * this.volume;
+        }
+        const { muted, volume } = this;
+        this.canvas.dispatchEvent(new CustomEvent('audioChange', { detail: { muted, volume } }));
+    }
+    setVolume(value) { this.gain = level(value); this.updateMaster(); }
+    setMuted(value) { this.silent = !!value; this.updateMaster(); }
+    addTrack(input) {
+        if (this.destroyed)
+            throw new Error('Viewer has been destroyed');
+        const spec = copyTrack(input);
+        if (this.tracks.has(spec.id))
+            throw new Error('Duplicate audio track: ' + spec.id);
+        const track = new Track(spec, this);
+        this.tracks.set(track.id, track);
+        this.attach(track);
+        this.pan();
+        return track;
+    }
+    getTrack(id) { return this.tracks.get(id) ?? null; }
+    removeTrack(id) {
+        const track = this.tracks.get(id);
+        if (!track)
+            return;
+        this.tracks.delete(id);
+        track.dispose();
+        this.updateDucking();
+    }
+    selected(track) {
+        return !this.language || !track.spec.language || track.spec.language === this.language;
+    }
+    setLanguage(language) {
+        if (language !== null && (typeof language !== 'string' || !language.trim()))
+            throw new TypeError('Invalid language');
+        this.locale = language;
+        for (const track of this.tracks.values())
+            if (!this.selected(track))
+                track.pause();
+        this.updateDucking();
+    }
+    changed(track, event, error) {
+        if (track.spec.kind === 'narration') {
+            if (event === 'playing')
+                track.speaking = true;
+            else if (['pause', 'ended', 'error', 'waiting', 'blocked'].includes(event))
+                track.speaking = false;
+            this.updateDucking();
+        }
+        report(this.canvas, { role: 'track', id: track.id, sceneId: this.sceneId(), source: track.source }, track, event, error);
+    }
+    setDucking(value, seconds = .2) {
+        level(value);
+        this.fade = time(seconds);
+        this.reduction = value;
+        this.updateDucking(true);
+    }
+    updateDucking(force = false) {
+        const active = Array.from(this.tracks.values()).some(t => t.speaking && !t.paused && !t.muted && t.volume > 0 && this.selected(t));
+        if (this.duck === active && !force)
+            return;
+        this.duck = active;
+        if (this.background)
+            ramp(this.background.gain, active ? this.reduction : 1, this.fade, this.context.currentTime);
+    }
+    leaveScene() {
+        for (const track of this.tracks.values())
+            if (track.spec.scope !== 'tour')
+                this.removeTrack(track.id);
+    }
+    dispose() {
+        this.destroyed = true;
+        this.canvas.removeEventListener('viewChanged', this.pan);
+        for (const id of this.tracks.keys())
+            this.removeTrack(id);
+        this.master?.disconnect();
+        this.background?.disconnect();
+        this.context?.close().catch(() => { });
+    }
+}
+
+const arc = (degrees) => normLng(degrees + 180) - 180;
+const mix = (a, b, t) => a + (b - a) * t;
+function copyCamera(track, duration, flat) {
+    if (!track || !Array.isArray(track.keyframes) || !track.keyframes.length)
+        throw new TypeError('Expected camera keyframes');
+    const { mode = 'guided', returnDuration = .95 } = track;
+    if (!['free', 'guided', 'scripted'].includes(mode))
+        throw new TypeError('Unknown camera mode');
+    time(returnDuration);
+    let previous = -1;
+    const keyframes = track.keyframes.map((key, index) => {
+        const { time: at, hold = 0, easing = 'easeInOutSine' } = key;
+        if (time(at) <= previous || at + time(hold) > duration || (!index && at !== 0))
+            throw new RangeError('Start at zero and allow time between camera holds');
+        if (typeof easing !== 'string' || !Object.prototype.hasOwnProperty.call(easings, easing))
+            throw new TypeError('Expected a named camera easing');
+        previous = at + hold;
+        if (flat) {
+            if (!('zoom' in key) || 'lng' in key || ![key.x, key.y, key.zoom].every(Number.isFinite))
+                throw new TypeError('Flat frames require x, y and zoom');
+            const { x, y, zoom } = framing(key);
+            return { time: at, hold, easing, x, y, zoom };
+        }
+        if (!('lng' in key) || 'zoom' in key)
+            throw new TypeError('Expected spherical camera angles');
+        const { lng, lat, fov, longitude = 'shortest' } = key;
+        if (![lng, lat, fov].every(Number.isFinite) || Math.abs(lat) > 90 || fov < controls.fovMin || fov > controls.fovMax ||
+            !['shortest', 'direct'].includes(longitude))
+            throw new RangeError('Invalid spherical keyframe');
+        return { time: at, hold, easing, lng, lat, fov, longitude };
+    });
+    return { mode, returnDuration, keyframes };
+}
+function blend(a, b, t, direct = false) {
+    if ('lng' in a && 'lng' in b)
+        return {
+            lat: mix(a.lat, b.lat, t), lng: a.lng + (direct ? b.lng - a.lng : arc(b.lng - a.lng)) * t, fov: mix(a.fov, b.fov, t)
+        };
+    if ('zoom' in a && 'zoom' in b)
+        return { x: mix(a.x, b.x, t), y: mix(a.y, b.y, t), zoom: mix(a.zoom, b.zoom, t) };
+    throw new TypeError('Inconsistent camera frames');
+}
+// Resolve the entire path at the requested scene time, including backwards seeks.
+function shotAt({ keyframes }, seconds) {
+    const next = keyframes.findIndex(k => k.time > seconds);
+    const a = keyframes[next < 0 ? keyframes.length - 1 : Math.max(0, next - 1)];
+    const start = a.time + (a.hold ?? 0);
+    if (next <= 0 || seconds <= start)
+        return a;
+    const b = keyframes[next];
+    const t = easings[b.easing ?? 'easeInOutSine']((seconds - start) / (b.time - start));
+    return blend(a, b, t, 'longitude' in b && b.longitude === 'direct');
+}
+class Guide {
+    get mode() { return this.current; }
+    get returning() { return !!this.join; }
+    constructor(viewer, clock, track) {
+        this.viewer = viewer;
+        this.clock = clock;
+        this.track = track;
+        this.current = 'free';
+        this.preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+        this.disposed = false;
+        this.released = false;
+        this.reduced = () => { if (this.preference.matches)
+            this.interrupt('reduced-motion'); };
+    }
+    start() {
+        this.preference?.addEventListener?.('change', this.reduced);
+        this.reset();
+    }
+    reset() {
+        if (this.disposed)
+            return;
+        this.released = false;
+        this.join = undefined;
+        this.set(this.preference?.matches ? 'free' : this.track.mode, 'start');
+    }
+    set(mode, reason, interrupted = false) {
+        const c = this.viewer.controls;
+        this.current = mode;
+        if (mode === 'free') {
+            this.join = undefined;
+            if (c.guide === this) {
+                c.guide = undefined;
+                c.gyro.recenter();
+                c.auto.interrupt();
+            }
+        }
+        else if (c.guide !== this) {
+            c.guide = this;
+            c.takeCamera();
+        }
+        if (this.disposed || this.mode !== mode)
+            return;
+        const detail = { sceneId: this.clock.sceneId, mode, returning: this.returning, reason };
+        this.viewer.canvas.dispatchEvent(new CustomEvent('guideChange', { detail }));
+        if (interrupted && !this.disposed)
+            this.viewer.canvas.dispatchEvent(new CustomEvent('guideInterrupted', { detail }));
+    }
+    interrupt(reason) {
+        this.released = false;
+        if (!this.disposed && this.mode !== 'free')
+            this.set('free', reason, true);
+    }
+    freeLook() { this.interrupt('host'); }
+    returnToGuide(seconds = this.track.returnDuration) {
+        time(seconds);
+        if (this.disposed || this.clock.ended || this.mode !== 'free')
+            return;
+        const from = this.viewer.getFraming() ?? this.viewer.getView();
+        const start = this.clock.currentTime;
+        const duration = Math.min(seconds, this.clock.duration - start);
+        // A paused seek is a frame preview. Reduced motion allows an explicit
+        // one-shot recenter, never starts automatic motion.
+        if (this.preference?.matches) {
+            this.viewer.controls.takeCamera();
+            this.apply(shotAt(this.track, start));
+            return;
+        }
+        if (duration && !this.clock.paused)
+            this.join = { start, duration, from };
+        this.set(this.track.mode === 'scripted' ? 'scripted' : 'guided', 'return');
+        this.update(false);
+    }
+    apply(shot) {
+        if (this.disposed)
+            return;
+        if ('lng' in shot)
+            this.viewer.controls.showCamera(shot);
+        else
+            this.viewer.controls.flat.set(shot);
+    }
+    update(seek) {
+        if (this.disposed)
+            return;
+        if (this.released && seek && !this.clock.ended)
+            this.reset();
+        if (this.current === 'free')
+            return;
+        const now = this.clock.currentTime;
+        let shot = shotAt(this.track, now);
+        const join = this.join;
+        if (join) {
+            const fraction = (now - join.start) / join.duration;
+            if (seek || fraction >= 1 || this.clock.ended) {
+                this.join = undefined;
+                this.set(this.current, 'joined');
+                if (this.disposed || this.mode === 'free')
+                    return;
+            }
+            else {
+                // Keep the moving destination on the same revolution even at the
+                // antipode of the visitor's starting direction.
+                if ('lng' in shot && 'lng' in join.from) {
+                    const reference = join.last ?? join.from.lng;
+                    join.last = reference + arc(shot.lng - reference);
+                    shot = { ...shot, lng: join.last };
+                }
+                shot = blend(join.from, shot, easings.easeInOutSine(Math.max(0, fraction)), true);
+            }
+        }
+        this.apply(shot);
+        if (this.clock.ended && !this.disposed && this.mode !== 'free') {
+            this.released = true;
+            this.set('free', 'end');
+        }
+    }
+    dispose() {
+        this.disposed = true;
+        this.preference?.removeEventListener?.('change', this.reduced);
+        if (this.viewer.controls.guide === this) {
+            this.viewer.controls.guide = undefined;
+            this.viewer.controls.gyro.recenter();
+        }
+        this.join = undefined;
+        this.viewer = undefined;
+    }
+}
+
+function language(value) {
+    if (typeof value !== 'string' || !value.trim())
+        throw new TypeError('Expected a caption language');
+    return value;
+}
+function copyText(cue, flat) {
+    if (!('text' in cue) || typeof cue.text !== 'string' || !cue.text.trim())
+        throw new TypeError('Expected plain text');
+    const { type, id, start, end, text, fadeIn = 0, fadeOut = 0 } = cue;
+    if (time(fadeIn) + time(fadeOut) > end - start + 1e-9)
+        throw new RangeError('Fades exceed the cue duration');
+    const base = { id, start, end, text, fadeIn, fadeOut };
+    if (type === 'label') {
+        const { lat, lng } = cue;
+        if (flat || ![lat, lng].every(Number.isFinite) || Math.abs(lat) > 90)
+            throw new RangeError('Expected a valid panorama direction');
+        return { type, ...base, lat, lng };
+    }
+    if (type === 'caption')
+        return { type, ...base, language: language(cue.language) };
+    if (type === 'title' || type === 'description')
+        return { type, ...base };
+    throw new TypeError('Unknown text type');
+}
+function opacity(cue, seconds) {
+    if (seconds < cue.start || seconds >= cue.end)
+        return 0;
+    return Math.min(1, cue.fadeIn ? (seconds - cue.start) / cue.fadeIn : 1, cue.fadeOut ? (cue.end - seconds) / cue.fadeOut : 1);
+}
+function overlaps(a, b) {
+    return b.width > 0 && b.height > 0 && a.left < b.right + 5 && a.right > b.left - 5 && a.top < b.bottom + 5 && a.bottom > b.top - 5;
+}
+class Captions {
+    constructor(viewer) {
+        this.viewer = viewer;
+        this.on = true;
+        this.preference = null;
+        this.fallback = null;
+        this.choices = Object.freeze([]);
+        this.cues = [];
+        this.nodes = new Map();
+        this.seconds = 0;
+        this.layout = () => {
+            if (!this.root)
+                return;
+            const { viewer, root } = this;
+            root.hidden = viewer.controls.transitioning;
+            const visible = [];
+            const labels = this.cues.filter(c => c.type === 'label' && this.nodes.has(c));
+            if (!root.hidden && this.nodes.size) {
+                const rect = root.getBoundingClientRect();
+                const top = this.top.getBoundingClientRect().bottom;
+                const occupied = Array.from(viewer.container.querySelectorAll('.avansel-hotspot'), el => el.getBoundingClientRect());
+                if (this.bottom.childElementCount && occupied.length) {
+                    this.bottom.style.transform = '';
+                    const area = this.bottom.getBoundingClientRect();
+                    let shift = 0;
+                    for (const marker of occupied.sort((a, b) => b.top - a.top)) {
+                        const moved = new DOMRect(area.left, area.top - shift, area.width, area.height);
+                        if (overlaps(moved, marker))
+                            shift = Math.max(shift, area.bottom - marker.top + 8);
+                    }
+                    if (shift && area.top - shift >= top)
+                        this.bottom.style.transform = 'translateY(-' + shift + 'px)';
+                }
+                else
+                    this.bottom.style.transform = '';
+                const bottom = this.bottom.getBoundingClientRect().top;
+                for (const cue of labels) {
+                    if (cue.type !== 'label')
+                        continue;
+                    const point = viewer.viewToScreen(cue);
+                    const el = this.nodes.get(cue);
+                    el.hidden = !point.visible;
+                    if (point.visible) {
+                        el.style.left = (point.x - rect.left) + 'px';
+                        el.style.top = (point.y - rect.top) + 'px';
+                        const box = el.getBoundingClientRect();
+                        el.hidden = box.left < rect.left || box.right > rect.right || box.top < top || box.bottom > bottom ||
+                            occupied.some(b => overlaps(box, b));
+                        if (!el.hidden)
+                            occupied.push(box);
+                    }
+                }
+            }
+            if (!root.hidden)
+                for (const cue of this.cues) {
+                    const el = this.nodes.get(cue);
+                    if (el && !el.hidden)
+                        visible.push(cue);
+                }
+            const key = JSON.stringify(visible.map(c => c.id));
+            if (key === this.last)
+                return;
+            this.last = key;
+            const detail = { sceneId: this.sceneId, cues: visible.map(c => ({ ...c })) };
+            viewer.canvas.dispatchEvent(new CustomEvent('textChange', { detail }));
+        };
+    }
+    get enabled() { return this.on; }
+    get languages() { return this.choices; }
+    get language() { return this.choices.includes(this.preference) ? this.preference : this.fallback; }
+    setEnabled(value) {
+        if (typeof value !== 'boolean')
+            throw new TypeError('Expected a boolean');
+        this.on = value;
+        this.change();
+    }
+    setLanguage(value) {
+        this.preference = value === null ? null : language(value);
+        this.change();
+    }
+    change() {
+        this.at(this.seconds);
+        const { enabled, language, languages } = this;
+        this.viewer.canvas.dispatchEvent(new CustomEvent('captionChange', { detail: { enabled, language, languages } }));
+    }
+    attach(sceneId, spec) {
+        this.cues = spec.cues.filter((c) => 'text' in c);
+        if (!this.cues.length)
+            return;
+        this.sceneId = sceneId;
+        this.choices = Object.freeze([...new Set(this.cues.flatMap(c => c.type === 'caption' ? [c.language] : []))]);
+        this.fallback = spec.captionLanguage ?? this.choices[0] ?? null;
+        this.seconds = 0;
+        this.listeners = new AbortController();
+        const root = this.root = document.createElement('div');
+        root.className = 'avansel-text';
+        root.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:2;color:#fff;text-align:center;font:500 clamp(15px,1.6vw,22px)/1.35 system-ui,sans-serif';
+        const stack = (side) => {
+            const box = document.createElement('div');
+            box.className = 'avansel-text-' + side;
+            box.style.cssText = 'position:absolute;left:max(4%,env(safe-area-inset-left));right:max(4%,env(safe-area-inset-right));display:grid;justify-items:center;gap:4px;' +
+                side + ':calc(env(safe-area-inset-' + side + ') + var(--avansel-safe-' + side + ', 6%))';
+            root.append(box);
+            return box;
+        };
+        this.top = stack('top');
+        this.bottom = stack('bottom');
+        this.bottom.setAttribute('aria-live', 'polite');
+        this.bottom.setAttribute('aria-atomic', 'true');
+        this.viewer.container.append(root);
+        for (const event of ['viewChanged', 'transitionStart', 'transitionEnd', 'transitionCancel'])
+            this.viewer.canvas.addEventListener(event, this.layout, { signal: this.listeners.signal });
+        if (typeof ResizeObserver !== 'undefined') {
+            this.observer = new ResizeObserver(this.layout);
+            for (const box of [root, this.top, this.bottom])
+                this.observer.observe(box);
+        }
+        this.change();
+    }
+    add(cue) {
+        const el = document.createElement('div');
+        this.nodes.set(cue, el);
+        el.dataset.id = cue.id;
+        el.className = 'avansel-' + cue.type;
+        el.textContent = cue.text;
+        el.dir = 'auto';
+        el.style.cssText = 'box-sizing:border-box;max-width:min(100%,48ch);white-space:pre-line;overflow-wrap:anywhere;padding:.28em .68em;background:#06121de0;border-radius:.42em;text-wrap:balance';
+        if (cue.type === 'caption') {
+            el.lang = cue.language;
+            this.bottom.append(el);
+        }
+        else if (cue.type === 'label') {
+            el.style.cssText += ';position:absolute;max-width:60%;transform:translate(-50%,-100%);font-size:.82em;border:1px solid #ffffff55';
+            this.root.append(el);
+        }
+        else {
+            if (cue.type === 'title')
+                el.style.cssText += ';font-weight:700;font-size:1.32em';
+            this.top.append(el);
+        }
+        return el;
+    }
+    at(seconds) {
+        if (!this.root)
+            return;
+        this.seconds = seconds;
+        let changed = false;
+        for (const cue of this.cues) {
+            const el = this.nodes.get(cue);
+            if (seconds < cue.start || seconds >= cue.end || (cue.type === 'caption' && (!this.on || cue.language !== this.language))) {
+                if (el) {
+                    el.remove();
+                    this.nodes.delete(cue);
+                    changed = true;
+                }
+                continue;
+            }
+            if (!el)
+                changed = true;
+            const node = el ?? this.add(cue);
+            node.style.opacity = String(opacity(cue, seconds));
+        }
+        if (changed) {
+            // Restore author order also when seeking backwards into overlapping text.
+            for (const cue of this.cues) {
+                const el = this.nodes.get(cue);
+                if (el)
+                    el.parentElement.append(el);
+            }
+            this.layout();
+        }
+    }
+    clear() {
+        if (!this.root)
+            return;
+        this.listeners.abort();
+        this.observer?.disconnect();
+        this.root.remove();
+        this.root = this.top = this.bottom = undefined;
+        this.nodes.clear();
+        this.choices = Object.freeze([]);
+        this.fallback = null;
+        this.cues = [];
+        this.last = undefined;
+        this.viewer.canvas.dispatchEvent(new CustomEvent('textChange', { detail: { sceneId: this.sceneId, cues: [] } }));
+    }
+}
+
+function checkRange(range, duration) {
+    if (!range || typeof range !== 'object' || Array.isArray(range))
+        throw new TypeError('Expected a time range');
+    const { start = 0, end = duration, in: from = 0, out } = range;
+    if (time(start) >= time(end) || end > duration)
+        throw new RangeError('Expected 0 ≤ start < end ≤ duration');
+    if (time(from) >= (out === undefined ? Infinity : time(out)))
+        throw new RangeError('Expected 0 ≤ in < out');
+}
+// Validate the entire catalog before replacing anything, including unvisited scenes.
+function copyTimeline(input, type) {
+    if (!input || !time(input.duration))
+        throw new RangeError('Expected a positive scene duration');
+    const { duration, video, tracks = [], cues = [] } = input;
+    if (video !== undefined) {
+        if (type !== 'video' && type !== 'video360')
+            throw new TypeError('Video timing requires a video scene');
+        checkRange(video, duration);
+    }
+    if (!Array.isArray(tracks) || !Array.isArray(cues))
+        throw new TypeError('Expected track and cue lists');
+    const ids = new Set();
+    const add = (id) => {
+        if (typeof id !== 'string' || !id.trim() || ids.has(id))
+            throw new Error('Expected a unique timeline id');
+        ids.add(id);
+    };
+    const audio = tracks.map((track) => {
+        checkRange(track, duration);
+        if ('scope' in track || 'offset' in track)
+            throw new TypeError('Timeline tracks use scene time and source in');
+        const copy = copyTrack(track);
+        add(track.id);
+        if (track.continueAfterEnd !== undefined && typeof track.continueAfterEnd !== 'boolean')
+            throw new TypeError('Expected a boolean continueAfterEnd');
+        if (track.continueAfterEnd && (track.kind !== 'ambience' || !track.loop ||
+            (track.end ?? duration) !== duration || track.in || track.out !== undefined))
+            throw new RangeError('Only full looping ambience can continue at the end');
+        return { ...track, direction: copy.direction };
+    });
+    const intervals = cues.map((cue) => {
+        checkRange(cue, duration);
+        time(cue.start);
+        time(cue.end);
+        add(cue.id);
+        if (cue.type === 'marker')
+            return { type: 'marker', id: cue.id, start: cue.start, end: cue.end };
+        if ('text' in cue || ['title', 'description', 'caption', 'label'].includes(cue.type))
+            return copyText(cue, type === 'image' || type === 'video');
+        if (cue.type !== 'insert')
+            throw new TypeError('Unknown timeline cue');
+        const insert = copyInsert(cue.insert);
+        if (insert.placement === 'world' && (type === 'image' || type === 'video'))
+            throw new TypeError('World placement requires a panorama');
+        if (insert.type === 'image' && (cue.in !== undefined || cue.out !== undefined))
+            throw new TypeError('Only videos accept source cuts');
+        return { ...cue, insert };
+    }).sort((a, b) => a.start - b.start);
+    let end = 0;
+    for (const cue of intervals)
+        if (cue.type === 'insert') {
+            if (cue.start < end)
+                throw new RangeError('Timed inserts cannot overlap');
+            end = cue.end;
+        }
+    const camera = input.camera === undefined ? undefined : copyCamera(input.camera, duration, type === 'image' || type === 'video');
+    const captionLanguage = input.captionLanguage === undefined ? undefined : language(input.captionLanguage);
+    if (captionLanguage && !intervals.some(c => c.type === 'caption' && c.language === captionLanguage))
+        throw new RangeError('The default caption language has no cues');
+    return { duration, video: video && { ...video }, tracks: audio, cues: intervals, camera, captionLanguage };
+}
+// All intervals are half-open. Derive state from the absolute playhead, not a list
+// of callbacks: a long frame or a seek never replays an interval that was skipped.
+function cuesAt(cues, seconds) {
+    return cues.filter(cue => cue.start <= seconds && seconds < cue.end);
+}
+function sample(range, seconds, duration, loop) {
+    const { start = 0, end = Infinity, in: from = 0, out = Infinity } = range;
+    const length = Number.isFinite(duration) ? duration : Infinity;
+    const stop = Math.min(out, length);
+    const span = stop - from;
+    const elapsed = Math.max(0, Math.min(seconds, end) - start);
+    const active = seconds >= start && seconds < end && span > 0 && (loop || elapsed < span);
+    const position = loop && span > 0 ? elapsed % span : elapsed;
+    const target = Math.min(stop, from + position);
+    // Keep the held frame inside the cut, even if the next shot starts exactly at out.
+    const offset = target >= stop ? Math.max(0, stop - Math.min(.001, Math.max(0, span) / 2)) : target;
+    return { active, offset };
+}
+
 function sceneMap(scenes) {
     const map = new Map();
     for (const scene of scenes) {
@@ -31216,6 +32077,8 @@ function sceneMap(scenes) {
         if (new Set(polygons.map(p => p.id)).size !== polygons.length)
             throw new Error('Duplicate polygon id');
         const copy = { ...scene, view: { ...scene.view }, hotspots, polygons };
+        if (scene.timeline !== undefined)
+            copy.timeline = copyTimeline(scene.timeline, scene.type);
         if (copy.type === 'sphere' && copy.options)
             copy.options = sphereOptions(copy.options);
         if (copy.type === 'multires' && copy.options)
@@ -31411,132 +32274,6 @@ class FlatView {
         if (next === 1 / goal)
             this.stop();
         this.move(point, point, this.wheelTarget ? 1 / next : goal);
-    }
-}
-
-function report(canvas, origin, playback, event, error) {
-    const detail = { ...origin, playback, event, error };
-    const type = event === 'blocked' ? 'mediaBlocked' : event === 'error' ? 'mediaError' :
-        event === 'ended' ? 'mediaEnded' : event === 'ready' ? 'mediaReady' : 'mediaChange';
-    canvas.dispatchEvent(new CustomEvent(type, { detail }));
-}
-// Shared clock for a video surface, an insert or an independent audio track.
-// Starting a request is separate from play so a deferred poster needs no decoder.
-class Transport {
-    constructor(element, source, options, notify, offset) {
-        this.element = element;
-        this.source = source;
-        this.notify = notify;
-        this.events = new AbortController();
-        this.requested = false;
-        element.crossOrigin = 'anonymous';
-        element.preload = 'auto';
-        element.loop = options.loop ?? false;
-        this.gain = options.volume ?? 1;
-        this.silent = options.muted ?? false;
-        this.pendingTime = offset;
-        this.applyLevel();
-        const { signal } = this.events;
-        element.addEventListener('loadedmetadata', () => {
-            if (this.pendingTime !== undefined)
-                this.seek(this.pendingTime);
-        }, { signal });
-        for (const name of ['loadedmetadata', 'durationchange', 'play', 'playing', 'waiting', 'pause', 'seeking',
-            'seeked', 'timeupdate', 'ended', 'error']) {
-            element.addEventListener(name, () => this.notify(name, element.error ?? undefined), { signal });
-        }
-    }
-    check() {
-        if (this.events.signal.aborted)
-            throw new Error('Playback has been disposed');
-    }
-    load() {
-        this.check();
-        if (!this.requested) {
-            this.requested = true;
-            this.element.src = this.source;
-        }
-    }
-    get paused() { return this.element.paused; }
-    get ended() { return this.element.ended; }
-    get duration() { return this.element.duration; }
-    get currentTime() { return this.pendingTime ?? this.element.currentTime; }
-    get volume() { return this.gain; }
-    get muted() { return this.silent; }
-    get loop() { return this.element.loop; }
-    route(output, disconnect) {
-        this.output = output;
-        this.disconnect = disconnect;
-        this.applyLevel();
-    }
-    applyLevel(seconds = 0) {
-        if (this.output)
-            return this.output(seconds);
-        this.element.muted = this.silent;
-        this.element.volume = this.gain;
-    }
-    setVolume(value) { this.changeLevel(value, 0); }
-    changeLevel(value, seconds) {
-        this.check();
-        this.gain = level(value);
-        this.applyLevel(seconds);
-        this.notify('volumechange');
-    }
-    setMuted(muted) {
-        this.check();
-        this.silent = !!muted;
-        this.applyLevel();
-        this.notify('volumechange');
-    }
-    setLoop(loop) {
-        this.check();
-        this.element.loop = loop;
-        this.notify('loopchange');
-    }
-    async play() {
-        this.load();
-        try {
-            await this.element.play();
-        }
-        catch (error) {
-            if (!this.events.signal.aborted && error.name !== 'AbortError' && !this.element.error)
-                this.notify(error.name === 'NotAllowedError' ? 'blocked' : 'error', error);
-            throw error;
-        }
-    }
-    pause() { this.check(); this.element.pause(); }
-    seek(seconds) {
-        time(seconds);
-        this.load();
-        if (!this.element.readyState)
-            this.pendingTime = seconds;
-        else {
-            this.pendingTime = undefined;
-            this.element.currentTime = Number.isFinite(this.duration) ? Math.min(seconds, this.duration) : seconds;
-        }
-    }
-    replay() {
-        this.check();
-        const media = this.element;
-        // After end-of-stream WebKit can abort play() or leave a seek to zero
-        // pending indefinitely. Reset the same decoder element at EOF, retaining
-        // its audio graph and controls. Keep play() inside the user gesture.
-        if (media.ended || (media.paused && media.duration > 0 && media.currentTime >= media.duration)) {
-            this.pendingTime = undefined;
-            media.load();
-        }
-        else
-            this.seek(0);
-        return this.play();
-    }
-    dispose() {
-        this.events.abort();
-        this.disconnect?.();
-        this.output = this.disconnect = undefined;
-        this.notify = () => { };
-        this.element.pause();
-        this.element.removeAttribute('src');
-        this.element.load();
     }
 }
 
@@ -31750,9 +32487,10 @@ function action(label, run) {
     return button;
 }
 class Insert {
-    constructor(viewer, spec) {
+    constructor(viewer, spec, timedError) {
         this.viewer = viewer;
         this.spec = spec;
+        this.timedError = timedError;
         this.focus = document.activeElement;
         this.listeners = new AbortController();
         this.locked = false;
@@ -31767,8 +32505,12 @@ class Insert {
                 this.play.textContent = this.playback.paused ? labels?.play ?? 'Play' : labels?.pause ?? 'Pause';
             }
             report(this.viewer.canvas, { role: 'insert', source: this.spec.source, sceneId: this.sceneId }, this.playback, event, error);
-            if (!this.closed && event === 'error')
-                this.viewer.closeMedia();
+            if (!this.closed && event === 'error') {
+                if (this.timedError)
+                    this.timedError(error);
+                else
+                    this.viewer.closeMedia();
+            }
         };
         this.present = (texture) => {
             if (this.closed)
@@ -31793,7 +32535,9 @@ class Insert {
             else {
                 const element = texture.image;
                 this.root.querySelector('img,video')?.remove();
-                element.style.cssText = 'display:block;max-width:88vw;max-height:72vh;object-fit:contain;margin:0 auto 10px';
+                element.style.cssText = this.timedError
+                    ? 'display:block;max-width:34vw;max-height:32vh;object-fit:contain;border-radius:8px'
+                    : 'display:block;max-width:88vw;max-height:72vh;object-fit:contain;margin:0 auto 10px';
                 if (element instanceof HTMLImageElement)
                     element.alt = spec.label;
                 else
@@ -31807,7 +32551,7 @@ class Insert {
             this.notify('ready');
         };
         this.sceneId = viewer.getSceneId();
-        const modal = spec.placement === 'overlay';
+        const modal = !timedError && spec.placement === 'overlay';
         this.root = document.createElement(modal ? 'dialog' : 'div');
         this.root.className = 'avansel-insert avansel-insert-' + spec.placement;
         this.root.setAttribute('aria-label', spec.label);
@@ -31821,9 +32565,16 @@ class Insert {
             else
                 this.playback.pause();
         });
-        if (spec.type === 'video')
-            this.root.append(this.play);
-        this.root.append(close);
+        if (timedError) {
+            // A scheduled insert follows the scene clock and never captures input.
+            this.root.classList.add('avansel-insert-timed');
+            this.root.style.cssText = 'position:absolute;right:4%;top:12%;pointer-events:none;z-index:1';
+        }
+        else {
+            if (spec.type === 'video')
+                this.root.append(this.play);
+            this.root.append(close);
+        }
         this.visual = new Visual(spec.type, spec.source, spec.type === 'video' ? spec.options ?? {} : {}, this.present, this.notify);
     }
     get playback() { return this.visual.playback; }
@@ -31842,7 +32593,7 @@ class Insert {
             root.addEventListener('cancel', e => { e.preventDefault(); viewer.closeMedia(); });
             root.showModal();
         }
-        else {
+        else if (!this.timedError) {
             root.setAttribute('role', 'group');
             root.querySelector('button').focus({ preventScroll: true });
             document.addEventListener('keydown', e => {
@@ -31885,232 +32636,1025 @@ class Insert {
     }
 }
 
-function snapshot(spec) {
-    if (!spec || typeof spec.id !== 'string' || !spec.id.trim() || typeof spec.source !== 'string' ||
-        !spec.source.trim() || !['narration', 'music', 'ambience', 'effect'].includes(spec.kind))
-        throw new TypeError('Expected a track id, source and kind');
-    if (spec.scope !== undefined && !['scene', 'tour'].includes(spec.scope))
-        throw new TypeError('Invalid track scope');
-    if (spec.language !== undefined &&
-        (spec.kind !== 'narration' || typeof spec.language !== 'string' || !spec.language.trim()))
-        throw new TypeError('Only narration supports a language');
-    playbackOptions(spec);
-    if (spec.offset !== undefined)
-        time(spec.offset);
-    const d = spec.direction;
-    if (d !== undefined && (!d || ![d.lat, d.lng].every(Number.isFinite) || Math.abs(d.lat) > 90))
-        throw new RangeError('Invalid audio direction');
-    return { ...spec, direction: d && { ...d } };
+const decoderStartupMs = 240;
+// A timeline owns playback only while this channel belongs to the current scene.
+// Native play promises can settle long after a pause, seek or replacement.
+class Channel {
+    constructor(player, range, report, tail = false) {
+        this.player = player;
+        this.range = range;
+        this.report = report;
+        this.tail = tail;
+        this.listeners = new AbortController();
+        this.generation = 0;
+        this.starting = false;
+        this.waiting = false;
+        this.failed = false;
+        this.active = false;
+        this.initialized = false;
+        this.correctAfter = 0;
+        const el = player.element;
+        this.loop = player.loop;
+        // A continuing ambience track owns the end boundary as well.
+        if (tail)
+            this.range = { ...range, end: undefined };
+        if (this.loop && (range.in || range.out !== undefined))
+            player.setLoop(false);
+        const { signal } = this.listeners;
+        el.addEventListener('loadedmetadata', () => {
+            // Seeking over a delayed start may be the first request for this file.
+            // Resolve its loop position once the decoder knows the actual duration.
+            if (this.pendingLoopTime === undefined || !Number.isFinite(player.duration))
+                return;
+            const { offset } = sample(this.range, this.pendingLoopTime, player.duration, true);
+            this.pendingLoopTime = undefined;
+            player.seek(offset);
+        }, { signal });
+        el.addEventListener('waiting', () => { if (!el.paused)
+            this.waiting = true; }, { signal });
+        for (const name of ['canplay', 'playing', 'seeked', 'ended']) {
+            el.addEventListener(name, () => { this.waiting = false; }, { signal });
+        }
+        el.addEventListener('error', () => this.fail(el.error), { signal });
+    }
+    fail(error) {
+        if (this.failed || this.listeners.signal.aborted)
+            return;
+        this.failed = true;
+        this.pause();
+        this.report(error);
+    }
+    get loading() {
+        const el = this.player.element;
+        return this.active && !this.failed && !el.ended &&
+            (this.waiting || el.seeking || el.readyState < 3);
+    }
+    // Write the playhead only on entry, a discontinuity or a significant clock
+    // difference. Seeking on every frame prevents native decoders from progressing.
+    align(seconds, run, seek, visual) {
+        if (this.failed)
+            return;
+        const p = this.player;
+        const el = p.element;
+        if (el.error)
+            return this.fail(el.error);
+        const { active, offset } = sample(this.range, seconds, p.duration, this.loop);
+        this.pendingLoopTime = this.loop && !Number.isFinite(p.duration) && offset > 0 ? seconds : undefined;
+        const changed = active !== this.active;
+        this.active = active;
+        if (!active || !run)
+            this.pause();
+        if (!active && !visual && !(seek && el.readyState))
+            return;
+        if (!run && !seek && !this.range.in)
+            return;
+        if (visual && seconds < (this.range.start ?? 0) && !seek && !this.range.in)
+            return;
+        const diff = Math.abs(p.currentTime - offset);
+        // A native loop may wrap a frame before or after the scene clock. Treat
+        // the two sides of the boundary as neighbours, or seeking back to the
+        // final millisecond can stall the entire scene at every audio loop.
+        const drift = p.loop && Number.isFinite(p.duration) ? Math.min(diff, Math.abs(p.duration - diff)) : diff;
+        // WebKit can report a stationary playhead for several frames after
+        // play/seek. Correcting that transient lag restarts the decoder, which in
+        // turn pauses every sibling. Explicit timeline edits still take effect now.
+        const correct = active && !this.waiting && !el.seeking && drift > .12 && performance.now() >= this.correctAfter;
+        const adjust = !this.initialized || seek || changed || correct;
+        this.initialized = true;
+        if (adjust && diff > .002) {
+            // WebKit may need a fresh decoder when seeking back from natural EOF.
+            if (el.ended && offset < p.duration - .01)
+                el.load();
+            this.correctAfter = performance.now() + decoderStartupMs;
+            p.seek(offset);
+        }
+        else if (active && run)
+            p.load();
+    }
+    run(allowed) {
+        if (!this.active || this.failed || this.listeners.signal.aborted)
+            return;
+        const p = this.player;
+        // Let an unready source acquire data. Freeze its ready siblings at the
+        // common playhead until every active source can move again.
+        if (!allowed && !this.loading)
+            return this.pause();
+        if (this.starting || !p.paused || (p.ended && !this.loop))
+            return;
+        this.starting = true;
+        this.correctAfter = performance.now() + decoderStartupMs;
+        const generation = ++this.generation;
+        p.play().then(() => {
+            if (this.generation === generation)
+                this.starting = false;
+        }, error => {
+            if (this.generation !== generation)
+                return;
+            this.starting = false;
+            if (error.name === 'NotAllowedError')
+                this.report(error);
+            else if (error.name !== 'AbortError')
+                this.fail(error);
+        });
+    }
+    disable() {
+        this.active = false;
+        this.pause();
+    }
+    pause() {
+        ++this.generation;
+        this.starting = this.waiting = false;
+        if (!this.player.paused)
+            this.player.pause();
+    }
+    dispose() {
+        this.listeners.abort();
+        this.pause();
+    }
 }
-function stereo(direction, heading) {
-    return Math.sin((direction.lng - heading) * Math.PI / 180) * Math.cos(direction.lat * Math.PI / 180);
-}
-function ramp(param, value, seconds, now) {
-    const current = param.value;
-    param.cancelScheduledValues(now);
-    param.setValueAtTime(seconds ? current : value, now);
-    if (seconds)
-        param.linearRampToValueAtTime(value, now + seconds);
-}
-class Track extends Transport {
-    get id() { return this.spec.id; }
-    constructor(spec, mixer) {
-        super(new Audio(), spec.source, spec, (event, error) => mixer.changed(this, event, error), spec.offset);
+
+class Timeline {
+    constructor(viewer, sceneId, spec, stopMotion) {
+        this.viewer = viewer;
+        this.sceneId = sceneId;
         this.spec = spec;
-        this.mixer = mixer;
-        this.speaking = false;
+        this.stopMotion = stopMotion;
+        this.cursor = 0;
+        this.phase = 'paused';
+        this.ids = Object.freeze([]);
+        this.wanted = false;
+        this.continuing = false;
+        this.unlocking = false;
+        this.manual = false;
+        this.disposed = false;
+        this.operation = 0;
+        this.revision = 0;
+        this.tracks = new Map();
+        this.visibility = () => {
+            this.last = undefined;
+            this.update();
+        };
+        this.camera = spec.camera ? new Guide(viewer, this, spec.camera) : null;
+    }
+    get duration() { return this.spec.duration; }
+    get currentTime() { return this.cursor; }
+    get activeCueIds() { return this.ids; }
+    get state() { return this.phase; }
+    get ended() { return this.cursor === this.duration; }
+    get paused() { return !this.wanted; }
+    get insertMedia() { return this.insert?.view.playback ?? null; }
+    get suspended() {
+        return this.manual || this.viewer.loop.suspended ||
+            !!((this.camera || this.viewer.route) && this.viewer.controls.transitioning);
+    }
+    activate() {
+        const { media, audio } = this.viewer;
+        this.viewer.captions?.attach(this.sceneId, this.spec);
+        if (this.disposed)
+            return;
+        if (media)
+            this.video = new Channel(media, this.spec.video ?? {}, error => this.error('scene', error));
+        for (const track of this.spec.tracks) {
+            try {
+                const player = audio.addTrack(track);
+                this.tracks.set(track.id, new Channel(player, track, error => this.error('track', error, track.id), track.continueAfterEnd));
+            }
+            catch (error) {
+                // An independently managed tour track may already own this id.
+                this.error('track', error, track.id);
+                if (this.disposed)
+                    return;
+            }
+        }
+        document.addEventListener('visibilitychange', this.visibility);
+        this.camera?.start();
+        this.update();
+    }
+    check() {
+        if (this.disposed)
+            throw new Error('Timeline has been disposed');
     }
     async play() {
         this.check();
-        if (!this.mixer.unlocked || !this.mixer.selected(this)) {
-            const reason = this.mixer.unlocked ? 'Inactive narration language' : 'Call audio.unlock() from a user gesture';
-            const error = new DOMException(reason, 'NotAllowedError');
-            this.notify('blocked', error);
-            throw error;
-        }
-        return super.play();
-    }
-    fadeTo(volume, seconds) {
-        if (!this.mixer.unlocked)
-            throw new Error('Unlock audio before fading');
-        this.changeLevel(volume, time(seconds));
-    }
-}
-// Keep native video output. WebKit can decode WebM while handing only silence to
-// MediaElementAudioSourceNode. Master mute and gain cover both output paths.
-class Mixer {
-    constructor(canvas, sceneId, heading) {
-        this.canvas = canvas;
-        this.sceneId = sceneId;
-        this.heading = heading;
-        this.tracks = new Map();
-        this.inputs = new Map();
-        this.gain = 1;
-        this.silent = false;
-        this.locale = null;
-        this.duck = false;
-        this.reduction = .25;
-        this.fade = .2;
-        this.destroyed = false;
-        this.pan = () => {
-            for (const track of this.tracks.values()) {
-                const node = this.inputs.get(track)?.pan;
-                if (node)
-                    node.pan.setTargetAtTime(stereo(track.spec.direction, this.heading()), this.context.currentTime, .02);
-            }
-        };
-        canvas.addEventListener('viewChanged', this.pan);
-    }
-    get volume() { return this.gain; }
-    get muted() { return this.silent; }
-    get language() { return this.locale; }
-    get ducked() { return this.duck; }
-    get unlocked() { return !this.destroyed && this.context?.state === 'running' && !!this.master; }
-    async unlock() {
-        if (this.destroyed)
-            throw new Error('Viewer has been destroyed');
-        const ctx = this.context ?? (this.context = new AudioContext());
-        if (ctx.state !== 'running') {
-            // Browsers can leave resume pending indefinitely when user activation is missing.
-            let timer;
+        if (this.wanted || this.ended)
+            return;
+        const token = ++this.operation;
+        this.wanted = true;
+        const audio = this.viewer.audio;
+        if (this.tracks.size && !audio.unlocked) {
+            this.unlocking = true;
+            const ready = audio.unlock();
+            this.update();
             try {
-                await Promise.race([ctx.resume(), new Promise((_, reject) => {
-                        timer = setTimeout(() => reject(new DOMException('Audio needs a user gesture', 'NotAllowedError')), 2000);
-                    })]);
+                await ready;
             }
-            finally {
-                clearTimeout(timer);
+            catch (error) {
+                if (token !== this.operation)
+                    return;
+                this.pause();
+                this.error('audio', error);
+                throw error;
             }
+            if (token !== this.operation)
+                return;
+            this.unlocking = false;
         }
-        if (this.destroyed || ctx.state !== 'running')
-            throw new Error('Audio is unavailable');
-        if (this.master)
+        this.update('play');
+    }
+    resume() { return this.play(); }
+    pause() {
+        this.check();
+        ++this.operation;
+        this.wanted = this.continuing = this.unlocking = false;
+        this.update('pause');
+    }
+    seek(seconds) {
+        this.check();
+        if (!Number.isFinite(seconds))
+            throw new RangeError('Expected finite scene time');
+        if (this.ended && seconds >= this.duration)
             return;
-        this.master = ctx.createGain();
-        this.background = ctx.createGain();
-        this.background.connect(this.master);
-        this.master.connect(ctx.destination);
-        for (const input of this.inputs.keys())
-            this.connect(input);
-        this.updateMaster();
-        this.pan();
+        this.cursor = Math.max(0, Math.min(seconds, this.duration));
+        this.last = undefined;
+        this.continuing = false;
+        this.update('seek');
     }
-    connect(input) {
-        if (!(input instanceof Track))
+    replay() {
+        this.check();
+        this.skipped = undefined;
+        this.camera?.reset();
+        this.seek(0);
+        return this.play();
+    }
+    // A manually opened insert takes priority. Restore timed content on return.
+    cover(active) {
+        this.manual = active;
+        this.visibility();
+    }
+    tick(now = performance.now()) {
+        if (this.disposed || !this.wanted || this.suspended || this.unlocking)
             return;
-        const ctx = this.context;
-        const spec = input.spec;
-        const source = ctx.createMediaElementSource(input.element);
-        const gain = ctx.createGain();
-        const pan = spec.direction ? ctx.createStereoPanner() : undefined;
-        if (pan)
-            source.connect(pan).connect(gain);
-        else
-            source.connect(gain);
-        gain.connect(spec.kind === 'music' || spec.kind === 'ambience' ? this.background : this.master);
-        this.inputs.set(input, { source, gain, pan });
-        this.apply(input, 0);
-    }
-    attach(input) {
-        this.inputs.set(input, null);
-        if (this.master)
-            this.connect(input);
-        input.route(seconds => this.apply(input, seconds), () => {
-            const nodes = this.inputs.get(input);
-            nodes?.source.disconnect();
-            nodes?.pan?.disconnect();
-            nodes?.gain.disconnect();
-            this.inputs.delete(input);
-        });
-    }
-    apply(input, seconds) {
-        const nodes = this.inputs.get(input);
-        input.element.muted = input.muted || this.muted;
-        input.element.volume = nodes ? 1 : input.volume * this.volume;
-        if (nodes)
-            ramp(nodes.gain.gain, input.volume, seconds, this.context.currentTime);
-    }
-    updateMaster() {
-        if (this.master)
-            this.master.gain.value = this.muted ? 0 : this.volume;
-        for (const [input, nodes] of this.inputs) {
-            input.element.muted = input.muted || this.muted;
-            if (!nodes)
-                input.element.volume = input.volume * this.volume;
+        // The renderer caps its animation delta. Media clocks require the actual
+        // visible elapsed time, excluding paused, stalled and hidden intervals.
+        if (this.last !== undefined && this.phase === 'playing' && !this.loading) {
+            this.cursor = Math.min(this.duration, this.cursor + Math.max(0, now - this.last) / 1000);
         }
+        this.update('tick', now);
     }
-    setVolume(value) { this.gain = level(value); this.updateMaster(); }
-    setMuted(value) { this.silent = !!value; this.updateMaster(); }
-    addTrack(input) {
-        if (this.destroyed)
-            throw new Error('Viewer has been destroyed');
-        const spec = snapshot(input);
-        if (this.tracks.has(spec.id))
-            throw new Error('Duplicate audio track: ' + spec.id);
-        const track = new Track(spec, this);
-        this.tracks.set(track.id, track);
-        this.attach(track);
-        this.pan();
-        return track;
-    }
-    getTrack(id) { return this.tracks.get(id) ?? null; }
-    removeTrack(id) {
-        const track = this.tracks.get(id);
-        if (!track)
-            return;
-        this.tracks.delete(id);
-        track.dispose();
-        this.updateDucking();
-    }
-    selected(track) {
-        return !this.language || !track.spec.language || track.spec.language === this.language;
-    }
-    setLanguage(language) {
-        if (language !== null && (typeof language !== 'string' || !language.trim()))
-            throw new TypeError('Invalid language');
-        this.locale = language;
+    get loading() {
+        if (this.video?.loading || this.insert?.video?.loading)
+            return true;
         for (const track of this.tracks.values())
-            if (!this.selected(track))
-                track.pause();
-        this.updateDucking();
+            if (track.loading)
+                return true;
+        return false;
     }
-    changed(track, event, error) {
-        if (track.spec.kind === 'narration') {
-            if (event === 'playing')
-                track.speaking = true;
-            else if (['pause', 'ended', 'error', 'waiting', 'blocked'].includes(event))
-                track.speaking = false;
-            this.updateDucking();
-        }
-        report(this.canvas, { role: 'track', id: track.id, sceneId: this.sceneId(), source: track.source }, track, event, error);
-    }
-    setDucking(value, seconds = .2) {
-        level(value);
-        this.fade = time(seconds);
-        this.reduction = value;
-        this.updateDucking(true);
-    }
-    updateDucking(force = false) {
-        const active = Array.from(this.tracks.values()).some(t => t.speaking && !t.paused && !t.muted && t.volume > 0 && this.selected(t));
-        if (this.duck === active && !force)
+    error(role, error, id) {
+        if (this.disposed)
             return;
-        this.duck = active;
-        if (this.background)
-            ramp(this.background.gain, active ? this.reduction : 1, this.fade, this.context.currentTime);
+        if (error?.name === 'NotAllowedError' && this.wanted)
+            this.pause();
+        const detail = { sceneId: this.sceneId, role, id, error };
+        this.viewer.canvas.dispatchEvent(new CustomEvent('timelineError', { detail }));
     }
-    leaveScene() {
-        for (const track of this.tracks.values())
-            if (track.spec.scope !== 'tour')
-                this.removeTrack(track.id);
+    closeInsert() {
+        const old = this.insert;
+        this.insert = undefined;
+        old?.video?.dispose();
+        old?.view.dispose(false);
+    }
+    resolveCues() {
+        const cues = cuesAt(this.spec.cues, this.cursor);
+        if (this.ids.length !== cues.length || cues.some((cue, index) => this.ids[index] !== cue.id))
+            this.ids = Object.freeze(cues.map(cue => cue.id));
+        const cue = cues.find(c => c.type === 'insert');
+        if (!cue || cue.id !== this.skipped)
+            this.skipped = undefined;
+        if (this.insert && (this.manual || cue?.id !== this.insert.id))
+            this.closeInsert();
+        if (this.disposed || this.manual || !cue || this.insert || this.skipped)
+            return;
+        const failed = (error) => {
+            if (this.insert?.view !== view)
+                return;
+            this.skipped = cue.id;
+            this.closeInsert();
+            this.error('insert', error, cue.id);
+        };
+        const view = new Insert(this.viewer, cue.insert, failed);
+        const player = view.playback;
+        if (player)
+            this.viewer.audio.attach(player);
+        this.insert = { id: cue.id, view, video: player && new Channel(player, cue, failed) };
+        view.open();
+    }
+    update(action = 'tick', now = performance.now()) {
+        if (this.disposed)
+            return;
+        // Pin native playheads to the exact paused frame, even when a decoder
+        // was still starting. Only a user seek should finish a camera return.
+        const seek = action !== 'tick';
+        const revision = ++this.revision;
+        const reached = this.ended && this.phase !== 'ended';
+        if (reached) {
+            this.continuing = this.wanted && !this.unlocking;
+            ++this.operation;
+            this.wanted = this.unlocking = false;
+            this.stopMotion();
+        }
+        if (revision !== this.revision)
+            return;
+        this.camera?.update(action === 'seek');
+        if (revision !== this.revision)
+            return;
+        this.resolveCues();
+        if (revision !== this.revision)
+            return;
+        this.viewer.captions?.at(this.cursor);
+        if (revision !== this.revision)
+            return;
+        const running = this.wanted && !this.unlocking && !this.suspended;
+        this.video?.align(this.cursor, running, seek || reached, true);
+        this.insert?.video?.align(this.cursor, running, seek, true);
+        const audio = this.viewer.audio;
+        for (const [id, channel] of this.tracks) {
+            const player = audio.getTrack(id);
+            if (player !== channel.player) {
+                channel.dispose();
+                this.tracks.delete(id);
+            }
+            else if (this.continuing && channel.tail) {
+                // A seek may have skipped the track's start. Align once, then let
+                // the loop continue independently while the visitor explores.
+                if (reached)
+                    channel.align(this.cursor, !this.suspended, seek, false);
+                if (this.suspended)
+                    channel.pause();
+                else
+                    channel.run(true);
+            }
+            else if (!audio.selected(player))
+                channel.disable();
+            else
+                channel.align(this.cursor, running, seek, false);
+        }
+        if (revision !== this.revision)
+            return;
+        const ready = !this.loading;
+        if (running) {
+            this.video?.run(ready);
+            this.insert?.video?.run(ready);
+            for (const channel of this.tracks.values())
+                channel.run(ready);
+        }
+        this.phase = this.ended ? 'ended' : !this.wanted ? 'paused' : this.suspended ? 'suspended' :
+            this.unlocking || !ready ? 'buffering' : 'playing';
+        this.last = this.phase === 'playing' ? now : undefined;
+        this.publish(reached);
+    }
+    publish(reached) {
+        const old = this.previous;
+        if (old?.currentTime === this.cursor && old.state === this.phase && old.activeCueIds === this.ids)
+            return;
+        const snapshot = Object.freeze({ sceneId: this.sceneId, currentTime: this.cursor,
+            duration: this.duration, state: this.phase, activeCueIds: this.ids });
+        this.previous = snapshot;
+        const send = (name) => {
+            if (this.previous === snapshot && !this.disposed)
+                this.viewer.canvas.dispatchEvent(new CustomEvent(name, { detail: snapshot }));
+        };
+        if (old?.state !== this.phase)
+            send('timelineChange');
+        if (old?.activeCueIds !== this.ids)
+            send('timelineCues');
+        if (old?.currentTime !== this.cursor)
+            send('timelineTime');
+        if (reached)
+            send('timelineEnded');
     }
     dispose() {
-        this.destroyed = true;
-        this.canvas.removeEventListener('viewChanged', this.pan);
-        for (const id of this.tracks.keys())
-            this.removeTrack(id);
-        this.master?.disconnect();
-        this.background?.disconnect();
-        this.context?.close().catch(() => { });
+        if (this.disposed)
+            return;
+        this.disposed = true;
+        ++this.operation;
+        ++this.revision;
+        this.wanted = this.continuing = false;
+        document.removeEventListener('visibilitychange', this.visibility);
+        this.camera?.dispose();
+        this.viewer.captions?.clear();
+        this.video?.dispose();
+        this.video = undefined;
+        this.closeInsert();
+        for (const [id, channel] of this.tracks) {
+            channel.dispose();
+            if (this.viewer.audio.getTrack(id) === channel.player)
+                this.viewer.audio.removeTrack(id);
+        }
+        this.tracks.clear();
+        this.stopMotion = undefined;
+        this.viewer = undefined;
+    }
+}
+
+function policy(value) {
+    if (value !== 'manual' && value !== 'auto')
+        throw new TypeError('Expected manual or auto advance');
+    return value;
+}
+function makePlan(scenes, spec) {
+    if (!Array.isArray(spec?.steps) || !spec.steps.length)
+        throw new TypeError('Expected a nonempty route');
+    if (spec.policy !== undefined)
+        policy(spec.policy);
+    const ids = new Set();
+    let duration = 0;
+    const offsets = spec.steps.map(step => {
+        if (typeof step?.id !== 'string' || !step.id.trim() || ids.has(step.id))
+            throw new Error('Expected unique step IDs');
+        ids.add(step.id);
+        const clock = scenes.get(step.sceneId)?.timeline;
+        if (!clock)
+            throw new Error('Each route step requires a scene with a timeline');
+        if (step.title !== undefined && (typeof step.title !== 'string' || !step.title.trim()))
+            throw new Error('Invalid step title');
+        if (step.advance !== undefined)
+            policy(step.advance);
+        const start = duration;
+        duration += clock.duration;
+        if (!Number.isFinite(duration))
+            throw new RangeError('Invalid route duration');
+        return start;
+    });
+    return { steps: Object.freeze(spec.steps.map(s => Object.freeze({ ...s }))), offsets, duration };
+}
+function locate(offsets, duration, seconds) {
+    if (!Number.isFinite(seconds))
+        throw new RangeError('Expected finite route time');
+    const at = Math.max(0, Math.min(duration, seconds));
+    const next = offsets.findIndex(t => t > at);
+    const index = next < 0 ? offsets.length - 1 : next - 1;
+    return { index, time: at - offsets[index] };
+}
+// Only the scene that committed may advance. Pending requests and asynchronous
+// end handlers carry independent tokens so that a later host command always wins.
+class Route {
+    constructor(viewer, scenes, spec, navigate) {
+        this.viewer = viewer;
+        this.navigate = navigate;
+        this.index = -1;
+        this.failed = false;
+        this.disposed = false;
+        this.intent = false;
+        this.ticket = 0;
+        this.listeners = new AbortController();
+        this.changed = (e) => {
+            if (this.pending || !this.clock || this.clock !== this.viewer.timeline)
+                return;
+            if (!this.clock.ended)
+                this.intent = !this.clock.paused;
+            if (e.type === 'timelineEnded' && this.intent && this.snapshot.canNext && this.snapshot.advance === 'auto') {
+                const token = this.ticket;
+                queueMicrotask(() => {
+                    if (!this.disposed && token === this.ticket && this.intent && this.clock?.ended &&
+                        this.snapshot.advance === 'auto')
+                        this.next();
+                });
+            }
+            this.publish();
+        };
+        this.plan = makePlan(scenes, spec);
+        this.steps = this.plan.steps;
+        this.policy = spec.policy ?? 'manual';
+        const options = { signal: this.listeners.signal };
+        for (const name of ['timelineChange', 'timelineTime', 'timelineEnded'])
+            viewer.canvas.addEventListener(name, this.changed, options);
+    }
+    check() {
+        if (this.disposed)
+            throw new Error('Route has been disposed');
+    }
+    get snapshot() {
+        const { clock, index, steps, policy } = this;
+        const step = steps[index] ?? null;
+        const time = clock?.currentTime ?? 0;
+        const canNext = index >= 0 && index < steps.length - 1;
+        const state = this.pending ? 'loading' : this.failed ? 'error' : !clock ? 'off-route' :
+            clock.ended ? (canNext ? 'waiting' : 'finished') : clock.state;
+        return Object.freeze({ state, step, index, count: steps.length, policy, advance: step?.advance ?? policy,
+            waiting: state === 'waiting', canPrevious: index > 0, canNext, time, duration: clock?.duration ?? 0,
+            globalTime: time + (this.plan.offsets[index] ?? 0), globalDuration: this.plan.duration });
+    }
+    publish() {
+        if (this.disposed)
+            return;
+        const old = this.previousSnapshot;
+        const detail = this.previousSnapshot = this.snapshot;
+        const canvas = this.viewer.canvas;
+        if (!old || old.state !== detail.state || old.index !== detail.index || old.policy !== detail.policy)
+            canvas.dispatchEvent(new CustomEvent('routeChange', { detail }));
+        if (!this.disposed && this.previousSnapshot === detail && (!old || old.time !== detail.time || old.index !== detail.index))
+            canvas.dispatchEvent(new CustomEvent('routeTime', { detail }));
+    }
+    begin(request, id, to) {
+        ++this.ticket;
+        this.pending = { ...(to ?? { index: this.steps.findIndex(s => s.sceneId === id), time: 0, play: false }), request };
+        this.viewer.timeline?.pause();
+        this.publish();
+    }
+    fail(request) {
+        if (this.pending?.request !== request)
+            return;
+        this.pending = undefined;
+        this.failed = true;
+        this.intent = false;
+        this.publish();
+    }
+    commit(request) {
+        if (this.pending?.request !== request)
+            return;
+        const { index, time, play } = this.pending;
+        this.index = index;
+        this.clock = index < 0 ? undefined : this.viewer.timeline;
+        this.failed = false;
+        this.intent = false;
+        const token = this.ticket;
+        if (time)
+            this.clock.seek(time);
+        if (this.disposed || this.ticket !== token)
+            return;
+        this.pending = undefined;
+        if (play && this.clock && !this.clock.ended)
+            void this.clock.play().catch(() => { }); // timelineError
+        this.publish();
+    }
+    setPolicy(value) {
+        this.check();
+        this.policy = policy(value);
+        this.publish();
+    }
+    async play() {
+        this.check();
+        if (this.pending) {
+            this.pending.play = true;
+            return;
+        }
+        this.failed = false;
+        if (!this.clock || (this.clock.ended && !this.snapshot.canNext))
+            return this.jump(0, 0, true);
+        if (this.clock.ended) {
+            this.next();
+            return;
+        }
+        await this.clock.play();
+        this.publish();
+    }
+    pause() {
+        this.check();
+        this.intent = false;
+        if (this.pending)
+            this.pending.play = false;
+        this.clock?.pause();
+    }
+    async replay() {
+        this.check();
+        if (this.pending) {
+            this.pending.play = true;
+            this.pending.time = 0;
+            return;
+        }
+        this.failed = false;
+        if (!this.clock)
+            return this.jump(0, 0, true);
+        await this.clock.replay();
+        this.publish();
+    }
+    find(id) {
+        const index = this.steps.findIndex(s => s.id === id);
+        if (index < 0)
+            throw new Error('Unknown step: ' + id);
+        return index;
+    }
+    jump(index, time, play) {
+        this.check();
+        this.navigate(this.steps[index].sceneId, { index, time, play });
+    }
+    next() {
+        this.check();
+        if (this.pending || !this.snapshot.canNext)
+            return false;
+        this.jump(this.index + 1, 0, true);
+        return true;
+    }
+    previous() {
+        this.check();
+        if (this.pending || this.index <= 0)
+            return false;
+        this.jump(this.index - 1, 0, true);
+        return true;
+    }
+    goTo(stepId, play = true) { this.jump(this.find(stepId), 0, play); }
+    seek(seconds) {
+        this.check();
+        if (!Number.isFinite(seconds))
+            throw new RangeError('Expected finite step time');
+        if (this.pending) {
+            this.pending.time = Math.max(0, seconds);
+            return;
+        }
+        this.failed = false;
+        this.clock?.seek(seconds);
+        this.publish();
+    }
+    seekGlobal(seconds) {
+        this.check();
+        const { index, time } = locate(this.plan.offsets, this.plan.duration, seconds);
+        if (this.pending?.index === index) {
+            this.pending.time = time;
+            return;
+        }
+        if (!this.pending && index === this.index)
+            return this.seek(time);
+        this.jump(index, time, this.pending?.play ?? (!!this.clock && !this.clock.paused));
+    }
+    save() {
+        this.check();
+        if (!this.clock)
+            return null;
+        return { stepId: this.steps[this.index].id, time: this.clock.currentTime };
+    }
+    resume(bookmark, play = true) {
+        if (!Number.isFinite(bookmark.time) || bookmark.time < 0)
+            throw new RangeError('Invalid saved time');
+        this.jump(this.find(bookmark.stepId), bookmark.time, play);
+    }
+    dispose() {
+        this.disposed = true;
+        ++this.ticket;
+        this.listeners.abort();
+        this.pending = undefined;
+        this.clock = undefined;
+        this.viewer = undefined;
+        this.navigate = undefined;
+    }
+}
+
+const icons = {
+    play: 'M7 4L20 12 7 20Z', pause: 'M8 5V19M16 5V19',
+    back: 'M15.5 5 8 12l7.5 7', next: 'M8.5 5 16 12l-7.5 7',
+    replay: 'M4 10a8 8 0 1 1 1.2 7M4 4v6h6',
+    mute: 'M2 9h4l6-5v16l-6-5H2ZM16 9q3 3 0 6M19 6q6 6 0 12',
+    silent: 'M2 9h4l6-5v16l-6-5H2ZM16 9l6 6m-6 0 6-6',
+    fullscreen: 'M9 4H4v5M15 4h5v5M4 15v5h5m6 0h5v-5',
+    exit: 'M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5',
+    guide: 'M12 2v4m0 12v4m10-10h-4M6 12H2m18 0a8 8 0 1 1-16 0 8 8 0 1 1 16 0m-6 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+    down: 'M6 9l6 6 6-6'
+};
+function svg(icon) {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + icons[icon] + '"/></svg>';
+}
+function button(id, label) {
+    return '<button type="button" id="' + id + '" title="' + label + '" aria-label="' + label + '">' + svg(id) + '</button>';
+}
+function stamp(seconds) {
+    const s = Math.floor(seconds);
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+const markup = `<style>
+:host{display:block;position:absolute;inset:0;z-index:5;pointer-events:none;container-type:inline-size;font:500 14px/1.3 system-ui,sans-serif;color:white;color-scheme:dark;--accent:var(--avansel-accent,#acf3d6)}
+:host([hidden]),[hidden]{display:none!important}
+*{box-sizing:border-box}
+section{position:absolute;bottom:calc(16px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(882px,calc(100% - 30px - env(safe-area-inset-left) - env(safe-area-inset-right)));pointer-events:auto;padding:9px 16px 13px;background:linear-gradient(105deg,#101e23ee,#0d161edf);border:1px solid #ffffff38;border-radius:23px;backdrop-filter:blur(22px);box-shadow:0 9px 42px #0003;transition:opacity .25s}
+section.idle{opacity:0;pointer-events:none}
+.row,button,label{display:flex;align-items:center;gap:6px}
+.row+.row{margin-top:4px}
+.row:first-of-type{border-bottom:1px solid #ffffff24;padding-bottom:6px}
+label,button,select{font:inherit;color:inherit;cursor:pointer;white-space:nowrap;border:none;min-width:0;touch-action:manipulation}
+button,label{border-radius:44px;background:none;justify-content:center;min-height:40px;padding:0 9px}
+button:hover,label:hover{background:#fff2}
+button:disabled{opacity:.32;cursor:default;background:none}
+button:focus-visible,input:focus-visible,label:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+button svg,label svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+label{position:relative;padding:0 8px}
+label svg{width:15px;color:#c4d5d8}
+select{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+#chapter{font-weight:640;font-size:15px;justify-content:flex-start;flex:1;margin-right:auto;max-width:max-content}
+#name{overflow:hidden;text-overflow:ellipsis}
+#count{font-size:12px;color:var(--accent);font-weight:700;letter-spacing:.055em;margin-right:4px;font-variant-numeric:tabular-nums}
+#setting{margin-left:auto;font-size:13px}
+#guide,#cc{font-size:13px;font-weight:640}
+button[aria-pressed=true]{color:var(--accent);background:#d2fff313}
+#play,#next.ready{background:var(--accent);color:#092820;font-weight:720;min-width:46px;height:46px}
+#play.play svg{fill:currentColor}
+#play.again{background:#ffffff12;color:white}
+#play.pause svg{stroke-width:4}
+#next.ready{padding:0 13px;gap:3px}
+#next.ready::before{content:'Next'}
+#play:hover,#next.ready:hover{filter:brightness(1.08)}
+time{font-size:13px;font-variant-numeric:tabular-nums;padding:0 4px;color:#d8e2e5}
+input{appearance:none;min-width:0;height:36px;margin:0;background:none;cursor:pointer;accent-color:var(--accent)}
+input::-webkit-slider-runnable-track{background:linear-gradient(90deg,var(--accent) var(--fill),#ffffff45 var(--fill));border-radius:6px;height:5px}
+input::-webkit-slider-thumb{appearance:none;border-radius:50%;background:white;width:13px;height:13px;margin-top:-4px}
+input::-moz-range-track{height:5px;background:#ffffff45;border-radius:6px}
+input::-moz-range-progress{background:var(--accent);height:5px}
+input::-moz-range-thumb{border:none;width:13px;height:13px;background:white}
+#seek{flex:1;width:0}
+#level{width:74px}
+#alert{position:absolute;bottom:100%;left:0;padding:8px 12px;border-radius:12px;background:#11202bf5;font-size:13px}
+#alert:empty,.sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;padding:0}
+@container(max-width:690px){
+ section{padding:6px 9px 9px;width:calc(100% - 18px);bottom:calc(9px + env(safe-area-inset-bottom));border-radius:18px}
+ .row{gap:1px}button,label{padding:0 6px}#level,#guide span{display:none}
+ #play,#next.ready{height:40px;min-width:40px}
+ #chapter{font-size:13px;gap:4px}#setting,#guide,#cc{font-size:12px}time{font-size:11px}
+}
+@container(max-width:470px){
+ #count{display:none}#setting{gap:1px}#next.ready::before{content:none}
+ #next.ready{padding:0 5px;min-width:32px}button{padding:0 5px}
+ #next,#back,#replay{min-width:31px}
+ #elapsed{padding-left:6px}#total{display:none}
+}
+@container(max-width:350px){#replay{display:none}#chapter{padding:0 3px}#guide{padding:0 4px}}
+@media(prefers-reduced-motion:reduce){section{transition:none}}
+</style>
+<section role="group" aria-label="Tour playback">
+<p role="status" id="alert"></p><span class="sr" role="status" id="announce"></span>
+<div class="row">
+<label id="chapter"><span id="count"></span><span id="name"></span>${svg('down')}<select aria-label="Chapters" id="chapters"></select></label>
+<label id="setting"><span id="policyName"></span>${svg('down')}<select aria-label="Advance" id="policy"><option value="manual">Manual</option><option value="auto">Continuous</option></select></label>
+<button type="button" id="guide">${svg('guide')}<span></span></button>
+<button type="button" id="cc" aria-label="Subtitles" title="Subtitles">CC</button>
+<label id="language"><span></span>${svg('down')}<select id="languages" aria-label="Subtitle language"></select></label>
+</div>
+<div class="row">
+${button('back', 'Previous step')}${button('play', 'Play')}${button('next', 'Next step')}${button('replay', 'Replay step')}
+<time id="elapsed"></time><input id="seek" type="range" min="0" step="0.01" aria-label="Seek"><time id="total"></time>
+${button('mute', 'Mute')}<input type="range" min="0" max="1" step=".01" id="level" aria-label="Volume">${button('fullscreen', 'Fullscreen')}
+</div></section>`;
+class Toolbar {
+    constructor(viewer, { autoHide = 3 }) {
+        this.viewer = viewer;
+        this.element = document.createElement('div');
+        this.root = this.element.attachShadow({ mode: 'open' });
+        this.events = new AbortController();
+        this.languages = '';
+        this.el = (id) => this.root.getElementById(id);
+        this.input = (id) => this.el(id);
+        this.select = (id) => this.el(id);
+        this.button = (id) => this.el(id);
+        this.listen = (target, event, fn) => target.addEventListener(event, fn, { signal: this.events.signal });
+        this.reserve = () => {
+            if (this.events.signal.aborted)
+                return;
+            const space = this.element.hidden ? this.prior : (this.panel.offsetHeight + 34) + 'px';
+            this.host.style.setProperty('--avansel-safe-bottom', space);
+            this.viewer.canvas.dispatchEvent(new Event('viewChanged'));
+        };
+        this.wake = () => {
+            clearTimeout(this.timer);
+            this.panel.classList.remove('idle');
+            if (this.delay && !this.element.hidden && this.viewer.route.snapshot.state === 'playing') {
+                this.timer = setTimeout(() => {
+                    if (this.root.activeElement?.matches(':focus-visible') || this.root.activeElement?.tagName === 'SELECT')
+                        return;
+                    if (this.viewer.route?.snapshot.state === 'playing')
+                        this.panel.classList.add('idle');
+                }, this.delay);
+            }
+        };
+        this.key = (e) => {
+            if (this.element.hidden || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat)
+                return;
+            if (e.target !== this.host && e.target !== this.viewer.canvas)
+                return;
+            const route = this.viewer.route;
+            const state = route.snapshot;
+            switch (e.key.toLowerCase()) {
+                case ' ':
+                    this.toggle();
+                    break;
+                case 'arrowleft':
+                case 'arrowright': {
+                    const delta = e.key === 'ArrowLeft' ? -5 : 5;
+                    if (state.policy === 'auto')
+                        route.seekGlobal(state.globalTime + delta);
+                    else
+                        route.seek(state.time + delta);
+                    break;
+                }
+                case 'm':
+                    this.button('mute').click();
+                    break;
+                case 'c':
+                    this.button('cc').click();
+                    break;
+                case 'f':
+                    this.button('fullscreen').click();
+                    break;
+                case 'n':
+                    route.next();
+                    break;
+                case 'p':
+                    route.previous();
+                    break;
+                case 'g':
+                    this.button('guide').click();
+                    break;
+                default: return;
+            }
+            e.preventDefault();
+        };
+        this.message = (value) => { this.el('alert').textContent = value; this.wake(); };
+        this.blocked = () => this.message('Press Play to allow playback.');
+        this.toggle = () => {
+            const { route } = this.viewer;
+            const { state } = route.snapshot;
+            if (state === 'error') {
+                this.viewer.retry();
+                return;
+            }
+            if (state === 'waiting') {
+                route.replay().catch(this.blocked);
+                return;
+            }
+            if (['playing', 'buffering', 'suspended'].includes(state))
+                route.pause();
+            else
+                route.play().catch(this.blocked);
+        };
+        this.fullscreen = async () => {
+            try {
+                if (document.fullscreenElement === this.host)
+                    await document.exitFullscreen();
+                else
+                    await this.host.requestFullscreen();
+            }
+            catch {
+                this.message('Fullscreen is unavailable in this window.');
+            }
+        };
+        this.progress = () => {
+            const s = this.viewer.route.snapshot;
+            const global = s.policy === 'auto';
+            const now = global ? s.globalTime : s.time;
+            const duration = global ? s.globalDuration : s.duration;
+            this.fill('seek', now, duration);
+            const elapsed = stamp(now === duration ? Math.round(now) : now);
+            if (this.el('elapsed').textContent !== elapsed)
+                this.el('elapsed').textContent = elapsed;
+            const total = stamp(Math.round(duration));
+            if (this.el('total').textContent !== total)
+                this.el('total').textContent = total;
+            const label = elapsed + ' of ' + total;
+            if (this.input('seek').getAttribute('aria-valuetext') !== label)
+                this.input('seek').setAttribute('aria-valuetext', label);
+        };
+        this.sync = () => {
+            const { route, captions, audio, timeline } = this.viewer;
+            if (!route)
+                return;
+            const s = route.snapshot;
+            const loading = s.state === 'loading';
+            const active = ['playing', 'buffering', 'suspended'].includes(s.state);
+            const title = s.step?.title || s.step?.id || (loading ? 'Loading…' : 'Explore');
+            this.el('name').textContent = title;
+            this.el('count').textContent = s.step ? String(s.index + 1).padStart(2, '0') + ' / ' + String(s.count).padStart(2, '0') : '';
+            this.el('announce').textContent = title + ' · ' + s.state;
+            this.select('chapters').value = s.step?.id ?? '';
+            this.select('policy').value = s.policy;
+            this.el('policyName').textContent = s.policy === 'auto' ? 'Continuous' : 'Manual';
+            this.button('back').disabled = loading || !s.canPrevious;
+            this.button('next').disabled = loading || !s.canNext;
+            this.button('next').classList.toggle('ready', s.waiting);
+            this.input('seek').disabled = !s.step || (loading && s.policy === 'manual');
+            this.button('replay').disabled = !s.step || loading;
+            this.button('play').disabled = loading;
+            this.button('play').classList.toggle('pause', active);
+            const retry = s.state === 'error', restart = s.state === 'finished';
+            this.button('play').classList.toggle('play', !active && !s.waiting && !restart && !retry);
+            this.button('play').classList.toggle('again', s.waiting);
+            this.button('replay').hidden = s.waiting;
+            this.icon('play', active ? 'pause' : s.waiting || restart || retry ? 'replay' : 'play', active ? 'Pause' : retry ? 'Retry' : restart ? 'Restart tour' : s.waiting ? 'Replay step' : 'Play');
+            const muted = audio.muted || audio.volume === 0;
+            this.icon('mute', muted ? 'silent' : 'mute', muted ? 'Unmute' : 'Mute');
+            this.fill('level', audio.muted ? 0 : audio.volume, 1);
+            const expanded = document.fullscreenElement === this.host;
+            this.button('fullscreen').hidden = !document.fullscreenEnabled || !this.host.requestFullscreen;
+            this.icon('fullscreen', expanded ? 'exit' : 'fullscreen', expanded ? 'Exit fullscreen' : 'Fullscreen');
+            const guide = this.button('guide');
+            guide.hidden = !timeline?.camera || timeline.ended || loading;
+            const free = timeline?.camera?.mode === 'free';
+            guide.title = free ? 'Return to guide' : 'Explore freely';
+            guide.querySelector('span').textContent = free ? 'Return to guide' : 'Free look';
+            guide.setAttribute('aria-label', guide.title);
+            guide.setAttribute('aria-pressed', String(!free));
+            this.button('cc').setAttribute('aria-pressed', String(captions.enabled));
+            this.el('language').hidden = captions.languages.length < 2;
+            const languages = JSON.stringify(captions.languages);
+            if (languages !== this.languages) {
+                this.languages = languages;
+                this.select('languages').replaceChildren(...captions.languages.map(x => new Option(x, x)));
+            }
+            this.select('languages').value = captions.language ?? '';
+            this.el('language').querySelector('span').textContent = captions.language;
+            if (retry)
+                this.message('Scene unavailable. Retry or select a chapter.');
+            else if (loading || active)
+                this.el('alert').textContent = '';
+            this.progress();
+            this.wake();
+        };
+        this.delay = time(autoHide) * 1000;
+        this.host = viewer.container;
+        this.prior = this.host.style.getPropertyValue('--avansel-safe-bottom');
+        this.oldTab = this.host.getAttribute('tabindex');
+        if (this.oldTab === null)
+            this.host.tabIndex = 0;
+        this.element.className = 'avansel-controls';
+        // Static markup only. Step names, languages and errors use textContent.
+        this.root.innerHTML = markup;
+        this.panel = this.root.querySelector('section');
+        const { route, canvas, audio, captions } = viewer;
+        route.steps.forEach((step, i) => this.select('chapters').add(new Option((i + 1) + ' · ' + (step.title || step.id), step.id)));
+        const click = (id, fn) => this.listen(this.el(id), 'click', fn);
+        click('back', () => route.previous());
+        click('next', () => route.next());
+        click('play', this.toggle);
+        click('replay', () => route.replay().catch(this.blocked));
+        click('cc', () => captions.setEnabled(!captions.enabled));
+        click('guide', () => {
+            const camera = viewer.timeline?.camera;
+            if (camera?.mode === 'free')
+                camera.returnToGuide();
+            else
+                camera?.freeLook();
+        });
+        click('mute', () => {
+            if (!audio.volume) {
+                audio.setVolume(.8);
+                audio.setMuted(false);
+            }
+            else
+                audio.setMuted(!audio.muted);
+        });
+        click('fullscreen', this.fullscreen);
+        this.listen(this.input('level'), 'input', () => { audio.setVolume(+this.input('level').value); audio.setMuted(false); });
+        this.listen(this.input('seek'), 'input', () => {
+            const seconds = +this.input('seek').value;
+            if (route.snapshot.policy === 'auto')
+                route.seekGlobal(seconds);
+            else
+                route.seek(seconds);
+        });
+        this.listen(this.select('chapters'), 'change', () => route.goTo(this.select('chapters').value));
+        this.listen(this.select('policy'), 'change', () => route.setPolicy(this.select('policy').value === 'auto' ? 'auto' : 'manual'));
+        this.listen(this.select('languages'), 'change', () => { captions.setLanguage(this.select('languages').value); captions.setEnabled(true); });
+        for (const name of ['routeChange', 'sceneChanged', 'guideChange', 'captionChange', 'audioChange'])
+            this.listen(canvas, name, this.sync);
+        this.listen(canvas, 'routeTime', this.progress);
+        this.listen(document, 'fullscreenchange', this.sync);
+        this.listen(canvas, 'timelineError', e => {
+            const { error } = e.detail;
+            if (error?.name === 'NotAllowedError')
+                this.blocked();
+            else
+                this.message('A media file is unavailable. Navigation is still available.');
+        });
+        this.listen(this.host, 'keydown', this.key);
+        for (const name of ['pointermove', 'pointerdown', 'focusin', 'keydown', 'wheel'])
+            this.listen(this.host, name, this.wake);
+        this.host.append(this.element);
+        if (typeof ResizeObserver !== 'undefined') {
+            this.watch = new ResizeObserver(this.reserve);
+            this.watch.observe(this.panel);
+        }
+        this.sync();
+        this.reserve();
+    }
+    icon(id, icon, label) {
+        const el = this.button(id);
+        el.title = label;
+        el.setAttribute('aria-label', label);
+        el.querySelector('path').setAttribute('d', icons[icon]);
+    }
+    fill(id, value, max) {
+        const el = this.input(id);
+        el.max = String(max || 1);
+        el.value = String(value);
+        el.style.setProperty('--fill', 100 * value / (max || 1) + '%');
+    }
+    hide() { this.element.hidden = true; this.reserve(); }
+    show() { this.element.hidden = false; this.wake(); this.reserve(); }
+    destroy() {
+        if (this.events.signal.aborted)
+            return;
+        clearTimeout(this.timer);
+        this.watch?.disconnect();
+        this.events.abort();
+        this.element.remove();
+        this.host.style.setProperty('--avansel-safe-bottom', this.prior);
+        if (this.oldTab === null)
+            this.host.removeAttribute('tabindex');
+        this.viewer.canvas.dispatchEvent(new Event('viewChanged'));
     }
 }
 
@@ -32283,19 +33827,22 @@ class Avansel {
         this.loop = new Loop(this.camera, this.scene, this.renderer);
         this.controls = new Controls(this.camera, this.canvas, this.tweens);
         this.audio = new Mixer(this.canvas, () => this.sceneId, () => this.controls.position().lng);
+        this.captions = new Captions(this);
         this.loop.updatable.push(this.controls, this.tweens);
         this.overlay = new Overlay(this);
         this.transition = new SceneTransition(this.canvas, this.camera.get(), active => {
             this.overlay.block(active);
             this.controls.transitioning = active;
             this.controls.gyro.recenter();
+            if (this.clock?.camera || this.itinerary)
+                this.clock?.visibility();
         });
-        this.loop.updatable.push(this.transition);
+        this.loop.updatable.push(this.transition, { tick: () => this.clock?.tick() });
         this.canvas.addEventListener('viewChanged', this.updateLimits);
         this.render();
     }
     // Stage a replacement without hiding the last good panorama.
-    load(make, scene, catalog = this.catalog, visit) {
+    load(make, scene, catalog = this.catalog, visit, to) {
         if (this.destroyed)
             throw new Error('Viewer has been destroyed');
         const requestId = ++this.sequence;
@@ -32304,7 +33851,7 @@ class Avansel {
             return this;
         this.pending?.dispose();
         this.pending = undefined;
-        this.lastRequest = () => this.load(make, scene, catalog, visit);
+        this.lastRequest = () => this.load(make, scene, catalog, visit, to);
         this.controls.auto.loading();
         const next = make({
             ready: () => {
@@ -32322,6 +33869,11 @@ class Avansel {
                 }
                 const frame = this.pano && visit && !this.loop.suspended &&
                     !this.renderer.get().getContext().isContextLost() && capture(this.canvas, () => this.render(), visit.effect);
+                const previousClock = this.clock;
+                this.clock = undefined;
+                previousClock?.dispose();
+                if (next !== this.pending || this.destroyed)
+                    return;
                 this.pano?.dispose();
                 this.audio.leaveScene();
                 this.controls.stopDrag();
@@ -32347,6 +33899,12 @@ class Avansel {
                         this.overlay.addPolygon(area);
                     for (const marker of scene.hotspots)
                         this.overlay.add(marker);
+                    if (scene.timeline) {
+                        this.clock = new Timeline(this, scene.id, scene.timeline, () => this.tweens.cancel(this.controls));
+                        this.clock.activate();
+                        if (requestId !== this.sequence || this.destroyed)
+                            return;
+                    }
                 }
                 if (frame && !this.loop.suspended) {
                     // Never charge snapshot capture, upload or decoding to the first animation step.
@@ -32355,6 +33913,9 @@ class Avansel {
                 }
                 else
                     this.render();
+                if (requestId !== this.sequence || this.destroyed)
+                    return;
+                this.itinerary?.commit(requestId);
                 if (requestId !== this.sequence || this.destroyed)
                     return;
                 if (scene || previous)
@@ -32373,6 +33934,7 @@ class Avansel {
                     this.controls.auto.failed();
                     next.dispose();
                     this.pending = undefined;
+                    this.itinerary?.fail(requestId);
                 }
                 this.canvas.dispatchEvent(new CustomEvent('panoError', { detail: { url, fatal, requestId, sceneId: scene?.id ?? null } }));
             },
@@ -32382,6 +33944,9 @@ class Avansel {
             }
         });
         this.pending = next;
+        this.itinerary?.begin(requestId, scene?.id, to);
+        if (requestId !== this.sequence || this.destroyed)
+            return this;
         if (this.pano || scene)
             this.tweens.cancel();
         return this;
@@ -32397,18 +33962,47 @@ class Avansel {
             defaults = start;
             start = scenes[0]?.id;
         }
-        return this.openScene(start, sceneMap(scenes), copyLink(defaults), {});
+        const catalog = sceneMap(scenes);
+        const options = copyLink(defaults);
+        if (!catalog.has(start))
+            throw new Error('Unknown scene: ' + start);
+        this.toolbar?.destroy();
+        this.itinerary?.dispose();
+        this.itinerary = undefined;
+        return this.openScene(start, catalog, options, {});
+    }
+    get route() { return this.itinerary ?? null; }
+    mountControls(options = {}) {
+        if (!this.route || this.destroyed)
+            throw new Error('Set a route before mounting playback controls');
+        this.toolbar?.destroy();
+        return this.toolbar = new Toolbar(this, options);
+    }
+    setRoute(scenes, spec, defaults = {}) {
+        if (this.destroyed)
+            throw new Error('Viewer has been destroyed');
+        const catalog = sceneMap(scenes);
+        const options = copyLink(defaults);
+        const route = new Route(this, catalog, spec, (id, to) => this.openScene(id, catalog, options, {}, to));
+        this.toolbar?.destroy();
+        this.itinerary?.dispose();
+        this.itinerary = route;
+        route.goTo(route.steps[0].id, false);
+        return this;
     }
     goToScene(id, options = {}) {
         return this.openScene(id, this.catalog, this.defaults, options);
     }
     getSceneId() { return this.sceneId; }
     get media() { return this.pano instanceof MediaScene ? this.pano.playback : null; }
-    get insertMedia() { return this.insert?.playback ?? null; }
-    dismissInsert(restore) {
+    get timeline() { return this.clock ?? null; }
+    get insertMedia() { return this.insert?.playback ?? this.clock?.insertMedia ?? null; }
+    dismissInsert(restore, replacing = false) {
         const old = this.insert;
         this.insert = undefined;
         old?.dispose(restore);
+        if (old && restore && !replacing && !this.insert)
+            this.clock?.cover(false);
     }
     openMedia(insert) {
         if (!this.pano || this.destroyed)
@@ -32417,7 +34011,10 @@ class Avansel {
         if (spec.placement === 'world' && this.pano.flat)
             throw new Error('World placement requires a panorama');
         this.transition.cancel();
-        this.closeMedia();
+        this.dismissInsert(true, true);
+        if (this.destroyed || this.insert)
+            return this;
+        this.clock?.cover(true);
         if (this.destroyed || this.insert)
             return this;
         if (spec.placement === 'overlay')
@@ -32437,6 +34034,7 @@ class Avansel {
     }
     setFraming(frame) {
         const flat = this.flatView();
+        this.clock?.camera?.freeLook();
         this.controls.stopDrag();
         this.tweens.cancel(this.controls, 'framing');
         flat.set(frame);
@@ -32445,6 +34043,7 @@ class Avansel {
     }
     resetFraming() {
         const flat = this.flatView();
+        this.clock?.camera?.freeLook();
         this.controls.stopDrag();
         this.tweens.cancel(this.controls, 'framing');
         flat.reset();
@@ -32455,6 +34054,7 @@ class Avansel {
         const flat = this.flatView();
         const start = flat.snapshot();
         const end = framing({ ...start, ...frame });
+        this.clock?.camera?.freeLook();
         const { duration, delay, easing = 'easeInOutSine', onComplete, onCancel } = options;
         this.controls.stopDrag();
         return this.tweens.start(this.controls, 'framing', {
@@ -32468,7 +34068,7 @@ class Avansel {
             }
         });
     }
-    openScene(id, catalog, defaults, options) {
+    openScene(id, catalog, defaults, options, to) {
         const scene = catalog.get(id);
         if (!scene)
             throw new Error('Unknown scene: ' + id);
@@ -32493,7 +34093,7 @@ class Avansel {
             if (scene.type === 'image' && 'levels' in scene)
                 return new FlatTiles(scene, this.controls, hooks);
             return new MediaScene(scene, this.controls, hooks);
-        }, scene, catalog, { defaults, arrival, effect });
+        }, scene, catalog, { defaults, arrival, effect }, to);
     }
     addHotspot(marker) {
         if (this.pano?.flat)
@@ -32527,6 +34127,7 @@ class Avansel {
     removePolygon(id) { this.overlay.removePolygon(id); return this; }
     getView() { return this.controls.position(); }
     setView(view, smooth = false) {
+        this.clock?.camera?.freeLook();
         this.transition.cancel();
         this.controls.setView(view, smooth);
         if (!smooth)
@@ -32536,6 +34137,7 @@ class Avansel {
     animateView(view, options) {
         if (this.destroyed)
             throw new Error('Viewer has been destroyed');
+        this.clock?.camera?.freeLook();
         this.transition.cancel();
         return this.controls.animateView(view, options, () => this.render());
     }
@@ -32591,7 +34193,7 @@ class Avansel {
     pauseAutoRotate() { this.controls.auto.pause(); return this; }
     resumeAutoRotate() { this.controls.auto.resume(); return this; }
     getAutoRotate() {
-        return this.controls.auto.status(this.loop.suspended || this.controls.locked || !!this.controls.flat || this.controls.gyro.active || this.transition.active);
+        return this.controls.auto.status(this.loop.suspended || this.controls.locked || !!this.controls.guide || !!this.controls.flat || this.controls.gyro.active || this.transition.active);
     }
     enableGyroscope(options) {
         return this.controls.gyro.enable(options);
@@ -32610,7 +34212,10 @@ class Avansel {
     start() {
         if (this.destroyed)
             throw new Error('Viewer has been destroyed');
+        const suspended = this.loop.suspended;
         this.loop.start();
+        if (suspended)
+            this.clock?.visibility();
         this.controls.gyro.suspend(false);
         return this;
     }
@@ -32618,6 +34223,7 @@ class Avansel {
         this.controls.stopDrag();
         this.controls.gyro.suspend(true);
         this.loop.stop();
+        this.clock?.visibility();
         this.transition.cancel();
         this.tweens.cancel();
     }
@@ -32626,6 +34232,12 @@ class Avansel {
             return;
         this.destroyed = true;
         this.lastRequest = undefined;
+        this.toolbar?.destroy();
+        this.toolbar = undefined;
+        this.itinerary?.dispose();
+        this.itinerary = undefined;
+        this.clock?.dispose();
+        this.clock = undefined;
         this.stop();
         this.dismissInsert(false);
         this.canvas.removeEventListener('viewChanged', this.updateLimits);

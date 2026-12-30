@@ -1,0 +1,127 @@
+import type { TimelineRange } from '../../../../index'
+import type { Transport } from '../media/Transport'
+import { sample } from './schedule'
+
+const decoderStartupMs = 240
+
+// A timeline owns playback only while this channel belongs to the current scene.
+// Native play promises can settle long after a pause, seek or replacement.
+export class Channel {
+  private listeners = new AbortController()
+  private generation = 0
+  private starting = false
+  private waiting = false
+  private failed = false
+  private active = false
+  private readonly loop: boolean
+  private initialized = false
+  private pendingLoopTime?: number
+  private correctAfter=0
+
+  constructor(readonly player: Transport, private range: TimelineRange,
+    private report: (error: unknown) => void, readonly tail = false) {
+    const el = player.element
+    this.loop = player.loop
+    // A continuing ambience track owns the end boundary as well.
+    if (tail) this.range = {...range,end:undefined}
+    if (this.loop && (range.in || range.out !== undefined)) player.setLoop(false)
+    const {signal} = this.listeners
+    el.addEventListener('loadedmetadata',()=>{
+      // Seeking over a delayed start may be the first request for this file.
+      // Resolve its loop position once the decoder knows the actual duration.
+      if (this.pendingLoopTime === undefined || !Number.isFinite(player.duration)) return
+      const {offset} = sample(this.range,this.pendingLoopTime,player.duration,true)
+      this.pendingLoopTime = undefined
+      player.seek(offset)
+    },{signal})
+    el.addEventListener('waiting',()=>{if (!el.paused) this.waiting = true},{signal})
+    for (const name of ['canplay','playing','seeked','ended']) {
+      el.addEventListener(name,()=>{this.waiting = false},{signal})
+    }
+    el.addEventListener('error',()=>this.fail(el.error),{signal})
+  }
+
+  private fail(error: unknown) {
+    if (this.failed || this.listeners.signal.aborted) return
+    this.failed = true
+    this.pause()
+    this.report(error)
+  }
+
+  get loading() {
+    const el = this.player.element
+    return this.active && !this.failed && !el.ended &&
+      (this.waiting || el.seeking || el.readyState < 3)
+  }
+
+  // Write the playhead only on entry, a discontinuity or a significant clock
+  // difference. Seeking on every frame prevents native decoders from progressing.
+  align(seconds: number, run: boolean, seek: boolean, visual: boolean) {
+    if (this.failed) return
+    const p = this.player
+    const el = p.element
+    if (el.error) return this.fail(el.error)
+    const {active,offset} = sample(this.range,seconds,p.duration,this.loop)
+    this.pendingLoopTime = this.loop && !Number.isFinite(p.duration) && offset>0 ? seconds : undefined
+    const changed = active !== this.active
+    this.active = active
+    if (!active || !run) this.pause()
+    if (!active && !visual && !(seek && el.readyState)) return
+    if (!run && !seek && !this.range.in) return
+    if (visual && seconds<(this.range.start ?? 0) && !seek && !this.range.in) return
+
+    const diff = Math.abs(p.currentTime-offset)
+    // A native loop may wrap a frame before or after the scene clock. Treat
+    // the two sides of the boundary as neighbours, or seeking back to the
+    // final millisecond can stall the entire scene at every audio loop.
+    const drift = p.loop && Number.isFinite(p.duration) ? Math.min(diff,Math.abs(p.duration-diff)) : diff
+    // WebKit can report a stationary playhead for several frames after
+    // play/seek. Correcting that transient lag restarts the decoder, which in
+    // turn pauses every sibling. Explicit timeline edits still take effect now.
+    const correct = active && !this.waiting && !el.seeking && drift>.12 && performance.now()>=this.correctAfter
+    const adjust = !this.initialized || seek || changed || correct
+    this.initialized = true
+    if (adjust && diff>.002) {
+      // WebKit may need a fresh decoder when seeking back from natural EOF.
+      if (el.ended && offset < p.duration-.01) el.load()
+      this.correctAfter=performance.now()+decoderStartupMs
+      p.seek(offset)
+    } else if (active && run) p.load()
+  }
+
+  run(allowed: boolean) {
+    if (!this.active || this.failed || this.listeners.signal.aborted) return
+    const p = this.player
+    // Let an unready source acquire data. Freeze its ready siblings at the
+    // common playhead until every active source can move again.
+    if (!allowed && !this.loading) return this.pause()
+    if (this.starting || !p.paused || (p.ended && !this.loop)) return
+    this.starting = true
+    this.correctAfter=performance.now()+decoderStartupMs
+    const generation = ++this.generation
+    p.play().then(()=>{
+      if (this.generation === generation) this.starting = false
+    },error=>{
+      if (this.generation !== generation) return
+      this.starting = false
+      if (error.name === 'NotAllowedError') this.report(error)
+      else if (error.name !== 'AbortError') this.fail(error)
+    })
+  }
+
+  disable() {
+    this.active = false
+    this.pause()
+  }
+
+  pause() {
+    ++this.generation
+    this.starting = this.waiting = false
+    if (!this.player.paused) this.player.pause()
+  }
+
+  dispose() {
+    this.listeners.abort()
+    this.pause()
+  }
+}

@@ -1,0 +1,83 @@
+[
+  {
+    "name": "Short video",
+    "hint": "Drag to explore, then return to the guide. Video holds at 2 seconds while the camera and sound continue.",
+    "scene": {
+      "id": "hold",
+      "type": "video360",
+      "source": "./chart.webm",
+      "view": {
+        "lng": 90,
+        "lat": 0,
+        "fov": 70
+      },
+      "options": {
+        "minFov": 20,
+        "muted": true
+      },
+      "timeline": {
+        "duration": 4,
+        "camera": {"keyframes":[
+          {"time":0,"lng":90,"lat":0,"fov":70,"hold":0.5},
+          {"time":3.7,"lng":142,"lat":10,"fov":48}
+        ]},
+        "tracks": [
+          {
+            "id": "sound",
+            "kind": "narration",
+            "source": "./tone.wav",
+            "start": 1.5,
+            "volume": 0.25
+          }
+        ],
+        "cues": [
+          {"id":"caption","type":"caption","language":"en","start":0.4,"end":3.8,"text":"The camera moves while you listen.","fadeIn":0.2},
+          {"id":"note","type":"label","lng":122,"lat":10,"start":0.7,"end":3.4,"text":"Look here"},
+          {
+            "id": "held",
+            "type": "marker",
+            "start": 2.01,
+            "end": 4
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "Source cut",
+    "hint": "The clip runs from 0.3 to 1.6 seconds. Scrub across the insert to bring it back.",
+    "scene": {
+      "id": "range",
+      "type": "video",
+      "source": "./chart.webm",
+      "options": {
+        "muted": true
+      },
+      "timeline": {
+        "duration": 4,
+        "video": {
+          "start": 0.4,
+          "in": 0.3,
+          "out": 1.6
+        },
+        "cues": [
+          {
+            "id": "detail",
+            "type": "insert",
+            "start": 1.5,
+            "end": 3.5,
+            "insert": {
+              "placement": "overlay",
+              "type": "video",
+              "source": "./chart.webm",
+              "label": "Detail",
+              "options": {
+                "muted": true
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+]

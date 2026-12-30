@@ -15,6 +15,11 @@ import { MediaScene } from './components/media/MediaScene'
 import { FlatTiles } from './components/media/FlatTiles'
 import { Insert } from './components/media/Insert'
 import { Mixer } from './components/media/Mixer'
+import { Timeline } from './components/timeline/Timeline'
+import { Captions } from './components/timeline/Captions'
+import { Route, type Destination } from './components/timeline/Route'
+import type { RouteSpec, ControlsOptions } from '../../index'
+import { Toolbar } from './components/timeline/Toolbar'
 import { copyInsert, framing } from './components/media/options'
 import type { Framing, MediaInsert, TweenTiming } from '../../index'
 import { resolveArrival, copyLink, transitionOptions } from './components/navigation'
@@ -38,6 +43,7 @@ export class Avansel {
   readonly resizer: Resizer
   readonly canvas: HTMLCanvasElement
   readonly audio: Mixer
+  readonly captions: Captions
   readonly camera: Camera
   readonly scene = new Scene()
   pano?: Pano
@@ -49,6 +55,9 @@ export class Avansel {
   private sceneId: string | null = null
   private overlay: Overlay
   private insert?: Insert
+  private clock?: Timeline
+  private itinerary?: Route
+  private toolbar?: Toolbar
   private defaults: TourOptions = {}
   private transition: SceneTransition
 
@@ -61,14 +70,16 @@ export class Avansel {
     this.loop = new Loop(this.camera, this.scene, this.renderer)
     this.controls = new Controls(this.camera, this.canvas, this.tweens)
     this.audio = new Mixer(this.canvas, () => this.sceneId, () => this.controls.position().lng)
+    this.captions = new Captions(this)
     this.loop.updatable.push(this.controls, this.tweens)
     this.overlay = new Overlay(this)
     this.transition = new SceneTransition(this.canvas, this.camera.get(), active => {
       this.overlay.block(active)
       this.controls.transitioning = active
       this.controls.gyro.recenter()
+      if (this.clock?.camera || this.itinerary) this.clock?.visibility()
     })
-    this.loop.updatable.push(this.transition)
+    this.loop.updatable.push(this.transition,{tick:()=>this.clock?.tick()})
     this.canvas.addEventListener('viewChanged', this.updateLimits)
     this.render()
   }
@@ -85,14 +96,14 @@ export class Avansel {
   }
 
   // Stage a replacement without hiding the last good panorama.
-  private load(make: (hooks: LoadHooks) => Pano, scene?: SceneSpec, catalog = this.catalog, visit?: Visit) {
+  private load(make: (hooks: LoadHooks) => Pano, scene?: SceneSpec, catalog = this.catalog, visit?: Visit, to?:Destination) {
     if (this.destroyed) throw new Error('Viewer has been destroyed')
     const requestId = ++this.sequence
     this.transition.cancel()
     if (this.sequence !== requestId || this.destroyed) return this
     this.pending?.dispose()
     this.pending = undefined
-    this.lastRequest = () => this.load(make, scene, catalog, visit)
+    this.lastRequest = () => this.load(make, scene, catalog, visit, to)
     this.controls.auto.loading()
     const next = make({
       ready: () => {
@@ -107,6 +118,10 @@ export class Avansel {
         }
         const frame = this.pano && visit && !this.loop.suspended &&
           !this.renderer.get().getContext().isContextLost() && capture(this.canvas, () => this.render(), visit.effect)
+        const previousClock = this.clock
+        this.clock = undefined
+        previousClock?.dispose()
+        if (next !== this.pending || this.destroyed) return
         this.pano?.dispose()
         this.audio.leaveScene()
         this.controls.stopDrag()
@@ -128,12 +143,19 @@ export class Avansel {
           if (requestId !== this.sequence || this.destroyed) return
           for (const area of scene.polygons) this.overlay.addPolygon(area)
           for (const marker of scene.hotspots) this.overlay.add(marker)
+          if (scene.timeline) {
+            this.clock = new Timeline(this,scene.id,scene.timeline,()=>this.tweens.cancel(this.controls))
+            this.clock.activate()
+            if (requestId !== this.sequence || this.destroyed) return
+          }
         }
         if (frame && !this.loop.suspended) {
           // Never charge snapshot capture, upload or decoding to the first animation step.
           this.loop.resetTime()
           this.transition.start(frame, next.coverage ? {...visit.effect,incomingZoom:1} : visit.effect, requestId, () => this.render())
         } else this.render()
+        if (requestId !== this.sequence || this.destroyed) return
+        this.itinerary?.commit(requestId)
         if (requestId !== this.sequence || this.destroyed) return
         if (scene || previous) this.canvas.dispatchEvent(new CustomEvent('sceneChanged', {
           detail: {previous, id:this.sceneId, requestId, mode:visit?.arrival.mode, fallback:visit?.arrival.fallback}
@@ -148,6 +170,7 @@ export class Avansel {
           this.controls.auto.failed()
           next.dispose()
           this.pending = undefined
+          this.itinerary?.fail(requestId)
         }
         this.canvas.dispatchEvent(new CustomEvent('panoError', {detail:{ url, fatal, requestId, sceneId:scene?.id ?? null }}))
       },
@@ -156,6 +179,8 @@ export class Avansel {
       }
     })
     this.pending = next
+    this.itinerary?.begin(requestId,scene?.id,to)
+    if (requestId!==this.sequence || this.destroyed) return this
     if (this.pano || scene) this.tweens.cancel()
     return this
   }
@@ -171,7 +196,33 @@ export class Avansel {
       defaults = start
       start = scenes[0]?.id
     }
-    return this.openScene(start, sceneMap(scenes), copyLink(defaults), {})
+    const catalog=sceneMap(scenes)
+    const options=copyLink(defaults)
+    if (!catalog.has(start)) throw new Error('Unknown scene: '+start)
+    this.toolbar?.destroy()
+    this.itinerary?.dispose()
+    this.itinerary=undefined
+    return this.openScene(start,catalog,options,{})
+  }
+
+  get route() { return this.itinerary ?? null }
+
+  mountControls(options:ControlsOptions={}) {
+    if (!this.route || this.destroyed) throw new Error('Set a route before mounting playback controls')
+    this.toolbar?.destroy()
+    return this.toolbar=new Toolbar(this,options)
+  }
+
+  setRoute(scenes:SceneSpec[], spec:RouteSpec, defaults:TourOptions={}) {
+    if (this.destroyed) throw new Error('Viewer has been destroyed')
+    const catalog=sceneMap(scenes)
+    const options=copyLink(defaults)
+    const route=new Route(this,catalog,spec,(id,to)=>this.openScene(id,catalog,options,{},to))
+    this.toolbar?.destroy()
+    this.itinerary?.dispose()
+    this.itinerary=route
+    route.goTo(route.steps[0].id,false)
+    return this
   }
 
   goToScene(id: string, options: LinkOptions = {}) {
@@ -179,12 +230,14 @@ export class Avansel {
   }
   getSceneId() { return this.sceneId }
   get media() { return this.pano instanceof MediaScene ? this.pano.playback : null }
-  get insertMedia() { return this.insert?.playback ?? null }
+  get timeline() { return this.clock ?? null }
+  get insertMedia() { return this.insert?.playback ?? this.clock?.insertMedia ?? null }
 
-  private dismissInsert(restore: boolean) {
+  private dismissInsert(restore: boolean, replacing = false) {
     const old = this.insert
     this.insert = undefined
     old?.dispose(restore)
+    if (old && restore && !replacing && !this.insert) this.clock?.cover(false)
   }
 
   openMedia(insert: MediaInsert) {
@@ -193,7 +246,9 @@ export class Avansel {
     if (spec.placement === 'world' && this.pano.flat)
       throw new Error('World placement requires a panorama')
     this.transition.cancel()
-    this.closeMedia()
+    this.dismissInsert(true,true)
+    if (this.destroyed || this.insert) return this
+    this.clock?.cover(true)
     if (this.destroyed || this.insert) return this
     if (spec.placement === 'overlay') this.tweens.cancel(this.controls)
     this.insert = new Insert(this, spec)
@@ -213,6 +268,7 @@ export class Avansel {
 
   setFraming(frame: Framing) {
     const flat = this.flatView()
+    this.clock?.camera?.freeLook()
     this.controls.stopDrag()
     this.tweens.cancel(this.controls,'framing')
     flat.set(frame)
@@ -222,6 +278,7 @@ export class Avansel {
 
   resetFraming() {
     const flat = this.flatView()
+    this.clock?.camera?.freeLook()
     this.controls.stopDrag()
     this.tweens.cancel(this.controls,'framing')
     flat.reset()
@@ -233,6 +290,7 @@ export class Avansel {
     const flat = this.flatView()
     const start = flat.snapshot()
     const end = framing({...start,...frame})
+    this.clock?.camera?.freeLook()
     const {duration, delay, easing = 'easeInOutSine', onComplete, onCancel} = options
     this.controls.stopDrag()
     return this.tweens.start(this.controls,'framing',{
@@ -246,7 +304,7 @@ export class Avansel {
     })
   }
 
-  private openScene(id: string, catalog: Map<string, SceneSpec>, defaults: TourOptions, options: LinkOptions) {
+  private openScene(id: string, catalog: Map<string, SceneSpec>, defaults: TourOptions, options: LinkOptions, to?:Destination) {
     const scene = catalog.get(id)
     if (!scene) throw new Error('Unknown scene: ' + id)
     // Capture intent now. Loading, retries or a later drag must not change arrival.
@@ -265,7 +323,7 @@ export class Avansel {
       if (scene.type === 'multires') return this.tiled(scene.levels, scene.source, hooks, scene.options)
       if (scene.type === 'image' && 'levels' in scene) return new FlatTiles(scene,this.controls,hooks)
       return new MediaScene(scene, this.controls, hooks)
-    }, scene, catalog, {defaults, arrival, effect})
+    }, scene, catalog, {defaults, arrival, effect},to)
   }
 
   addHotspot(marker: Hotspot) {
@@ -301,6 +359,7 @@ export class Avansel {
   getView() { return this.controls.position() }
 
   setView(view: Partial<CameraPosition>, smooth = false) {
+    this.clock?.camera?.freeLook()
     this.transition.cancel()
     this.controls.setView(view, smooth)
     if (!smooth) this.render()
@@ -309,6 +368,7 @@ export class Avansel {
 
   animateView(view: Partial<CameraPosition>, options: ViewAnimationOptions) {
     if (this.destroyed) throw new Error('Viewer has been destroyed')
+    this.clock?.camera?.freeLook()
     this.transition.cancel()
     return this.controls.animateView(view, options, () => this.render())
   }
@@ -369,7 +429,7 @@ export class Avansel {
   pauseAutoRotate() { this.controls.auto.pause(); return this }
   resumeAutoRotate() { this.controls.auto.resume(); return this }
   getAutoRotate() {
-    return this.controls.auto.status(this.loop.suspended || this.controls.locked || !!this.controls.flat || this.controls.gyro.active || this.transition.active)
+    return this.controls.auto.status(this.loop.suspended || this.controls.locked || !!this.controls.guide || !!this.controls.flat || this.controls.gyro.active || this.transition.active)
   }
 
   enableGyroscope(options?: GyroscopeOptions) {
@@ -390,7 +450,9 @@ export class Avansel {
 
   start() {
     if (this.destroyed) throw new Error('Viewer has been destroyed')
+    const suspended = this.loop.suspended
     this.loop.start()
+    if (suspended) this.clock?.visibility()
     this.controls.gyro.suspend(false)
     return this
   }
@@ -399,6 +461,7 @@ export class Avansel {
     this.controls.stopDrag()
     this.controls.gyro.suspend(true)
     this.loop.stop()
+    this.clock?.visibility()
     this.transition.cancel()
     this.tweens.cancel()
   }
@@ -407,6 +470,12 @@ export class Avansel {
     if (this.destroyed) return
     this.destroyed = true
     this.lastRequest = undefined
+    this.toolbar?.destroy()
+    this.toolbar=undefined
+    this.itinerary?.dispose()
+    this.itinerary=undefined
+    this.clock?.dispose()
+    this.clock = undefined
     this.stop()
     this.dismissInsert(false)
     this.canvas.removeEventListener('viewChanged', this.updateLimits)

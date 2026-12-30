@@ -4,6 +4,7 @@ import type { SceneSpec } from '../Types'
 import { copyHotspot } from './hotspot/Overlay'
 import { framing, videoOptions } from './media/options'
 import { checkGrid } from './pano/TileGrid'
+import { copyTimeline } from './timeline/schedule'
 
 export function sceneMap(scenes: SceneSpec[]) {
   const map = new Map<string, SceneSpec>()
@@ -27,6 +28,7 @@ export function sceneMap(scenes: SceneSpec[]) {
     const polygons = (scene.polygons ?? []).map(copyPolygon)
     if (new Set(polygons.map(p => p.id)).size !== polygons.length) throw new Error('Duplicate polygon id')
     const copy = {...scene,view:{...scene.view},hotspots,polygons}
+    if (scene.timeline !== undefined) copy.timeline = copyTimeline(scene.timeline,scene.type)
     if (copy.type === 'sphere' && copy.options) copy.options = sphereOptions(copy.options)
     if (copy.type === 'multires' && copy.options) copy.options = zoomOptions(copy.options)
     if (copy.type === 'video360') {

@@ -6,7 +6,13 @@ A JavaScript viewer for interactive photos, video, 360° panoramas and virtual t
 
 [API reference](https://avansel.github.io/api/) · [Gyroscope](https://avansel.github.io/examples/gyroscope/) · [Navigation and transitions](https://avansel.github.io/examples/navigation/) · [Auto-rotate](https://avansel.github.io/examples/auto-rotate/) · [Tween animations](https://avansel.github.io/examples/tweens/)
 
-## Multimedia in 0.12.0
+## Guided tours in 0.13.0
+
+[Take a guided walk in Poznań](https://avansel.github.io/examples/guided-tour/) or [try continuous playback](https://avansel.github.io/examples/continuous/). Drag to explore during narration. Choose **Return to guide** to rejoin the camera at the current time.
+
+Use a [scene timeline](examples/timeline.md) to synchronize clips, audio, [camera moves](examples/camera.md), [subtitles and landmarks](examples/captions.md). Build an [ordered route](examples/route.md) with manual waits or automatic transitions. Mount the [optional toolbar](examples/controls.md) or [connect your own buttons](https://avansel.github.io/examples/custom-controls/). See the [guided tour tutorial](https://avansel.github.io/documentation/#guided-tours).
+
+## Multimedia
 
 [Read the media guide](https://avansel.github.io/documentation/#media). Add [photos](https://avansel.github.io/examples/photo/), [tiled images](https://avansel.github.io/examples/large-photo/), [video](https://avansel.github.io/examples/video/) and [360° video](https://avansel.github.io/examples/video360/) to the same scene catalog. Try [media inserts](https://avansel.github.io/examples/media-inserts/) and [audio mixing](https://avansel.github.io/examples/audio/). Playback starts on a user action. The host controls navigation.
 
@@ -20,10 +26,10 @@ For Studio instructions without JavaScript, see [English](https://avansel.com/en
 
 ## Quick start
 
-Install the [0.12.0 release](https://github.com/avansel/viewer/releases/tag/v0.12.0) from GitHub.
+Install the [0.13.0 release](https://github.com/avansel/viewer/releases/tag/v0.13.0) from GitHub.
 
 ```sh
-npm install https://github.com/avansel/viewer/releases/download/v0.12.0/avansel-0.12.0.tgz
+npm install https://github.com/avansel/viewer/releases/download/v0.13.0/avansel-0.13.0.tgz
 ```
 
 Give the container a height. The viewer resizes with its container.
@@ -100,6 +106,10 @@ npm start
 On headless Linux, run `xvfb-run -a npm run test:browser` with `LIBGL_ALWAYS_SOFTWARE=1` so Firefox has a display for WebGL.
 
 Open [the local demo](http://127.0.0.1:3000). The four panels use locally generated fixtures. Use `npm run dev` to rebuild on changes.
+
+Try the [scene timeline](http://127.0.0.1:3000/examples/timeline.html) after starting the development server. The [timeline guide](examples/timeline.md) covers source cuts, audio, timed inserts, events and the interactive hold at scene end.
+
+In the local build, explore [camera keyframes](examples/camera.md), [captions and directional labels](examples/captions.md), [ordered routes](examples/route.md) and [optional playback controls](examples/controls.md). Compare the [standard toolbar](http://127.0.0.1:3000/examples/route.html?controls) with [two external buttons](http://127.0.0.1:3000/examples/route.html).
 
 ## Project
 

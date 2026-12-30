@@ -28,9 +28,9 @@ export class Insert {
   private shown = false
   private closed = false
 
-  constructor(private viewer: Avansel, private spec: MediaInsert) {
+  constructor(private viewer: Avansel, private spec: MediaInsert, private timedError?: (error:unknown)=>void) {
     this.sceneId = viewer.getSceneId()
-    const modal = spec.placement === 'overlay'
+    const modal = !timedError && spec.placement === 'overlay'
     this.root = document.createElement(modal ? 'dialog' : 'div')
     this.root.className = 'avansel-insert avansel-insert-' + spec.placement
     this.root.setAttribute('aria-label',spec.label)
@@ -42,8 +42,14 @@ export class Insert {
       if (this.playback.paused) this.playback.play().catch(()=>{}) // Reported through mediaBlocked/mediaError.
       else this.playback.pause()
     })
-    if (spec.type === 'video') this.root.append(this.play)
-    this.root.append(close)
+    if (timedError) {
+      // A scheduled insert follows the scene clock and never captures input.
+      this.root.classList.add('avansel-insert-timed')
+      this.root.style.cssText = 'position:absolute;right:4%;top:12%;pointer-events:none;z-index:1'
+    } else {
+      if (spec.type === 'video') this.root.append(this.play)
+      this.root.append(close)
+    }
     this.visual = new Visual(spec.type, spec.source, spec.type === 'video' ? spec.options ?? {} : {},
       this.present, this.notify)
   }
@@ -63,7 +69,7 @@ export class Insert {
       if (this.resume) viewer.media.pause()
       root.addEventListener('cancel', e => { e.preventDefault(); viewer.closeMedia() })
       root.showModal()
-    } else {
+    } else if (!this.timedError) {
       root.setAttribute('role','group')
       root.querySelector('button').focus({preventScroll:true})
       document.addEventListener('keydown', e => {
@@ -86,7 +92,10 @@ export class Insert {
       this.play.textContent = this.playback.paused ? labels?.play ?? 'Play' : labels?.pause ?? 'Pause'
     }
     report(this.viewer.canvas, {role:'insert',source:this.spec.source,sceneId:this.sceneId},this.playback,event,error)
-    if (!this.closed && event === 'error') this.viewer.closeMedia()
+    if (!this.closed && event === 'error') {
+      if (this.timedError) this.timedError(error)
+      else this.viewer.closeMedia()
+    }
   }
 
   private present = (texture: Texture) => {
@@ -110,7 +119,9 @@ export class Insert {
     } else {
       const element = texture.image as HTMLImageElement | HTMLVideoElement
       this.root.querySelector('img,video')?.remove()
-      element.style.cssText = 'display:block;max-width:88vw;max-height:72vh;object-fit:contain;margin:0 auto 10px'
+      element.style.cssText = this.timedError
+        ? 'display:block;max-width:34vw;max-height:32vh;object-fit:contain;border-radius:8px'
+        : 'display:block;max-width:88vw;max-height:72vh;object-fit:contain;margin:0 auto 10px'
       if (element instanceof HTMLImageElement) element.alt = spec.label
       else element.setAttribute('aria-label',spec.label)
       this.root.prepend(element)

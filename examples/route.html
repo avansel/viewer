@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Two external controls · Avansel</title>
+<style>
+body{margin:0;background:#101e25;color:white;font:16px system-ui}
+#stage{height:78vh;height:78dvh}
+nav{display:flex;gap:12px;align-items:center;justify-content:center;padding:18px;flex-wrap:wrap}
+button{font:inherit;border:0;border-radius:32px;background:#a6f6d0;padding:12px 24px}
+button:disabled{opacity:.4}
+</style>
+<div id="stage"></div>
+<nav><button id="back">Back</button><output id="status"></output><button id="next">Start</button></nav>
+<script type="module">
+import {Avansel} from '../build/avansel.js'
+const $=id=>document.getElementById(id)
+const viewer=new Avansel($('stage')).start()
+const rows=await (await fetch('./timeline.json')).json()
+const steps=rows.map(({name,scene})=>({id:scene.id,sceneId:scene.id,title:name}))
+viewer.canvas.addEventListener('routeChange',({detail:s})=>{
+  $('status').textContent=(s.step?.title || '')+' · '+s.state
+  $('back').disabled=!s.canPrevious || s.state==='loading'
+  $('next').disabled=s.state==='loading'
+  $('next').textContent=s.state==='finished'?'Restart':s.state==='paused'?'Start':s.canNext?'Next':'Replay'
+})
+viewer.setRoute(rows.map(x=>x.scene),{steps,policy:location.search.includes('auto')?'auto':'manual'})
+const route=viewer.route
+if (new URLSearchParams(location.search).has('controls')) {
+  document.querySelector('nav').style.display='none'
+  $('stage').style.height='100dvh'
+  viewer.mountControls()
+}
+$('back').onclick=()=>route.previous()
+$('next').onclick=()=>{
+  const s=route.snapshot
+  if (s.state==='paused'||s.state==='finished') route.play().catch(console.warn)
+  else if (!route.next()) route.replay().catch(console.warn)
+}
+</script>
+</html>
