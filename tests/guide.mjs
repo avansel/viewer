@@ -211,11 +211,14 @@ export async function testToolbar(browser) {
   await withViewer(browser,async(page,until,check)=>{
     await page.evaluate(()=>{
       const camera={keyframes:[{time:0,lat:0,lng:90,fov:70},{time:2.5,lat:5,lng:95,fov:70}]}
-      const cues=['en','ru'].map(language=>({id:language,type:'caption',language,text:'Follow the trail.',start:0,end:3}))
-      const timeline={duration:3,camera,cues}
+    // Exercise the real auto-hide delay. Software WebGL may take multiple
+    // frames to paint the panel and let Playwright hit-test the next button.
+    const duration=12
+    const cues=['en','ru'].map(language=>({id:language,type:'caption',language,text:'Follow the trail.',start:0,end:duration}))
+    const timeline={duration,camera,cues}
       v.setRoute([{id:'a',type:'sphere',source:p,timeline},{id:'b',type:'sphere',source:p,timeline}],
         {steps:[{id:'a',sceneId:'a',title:'First viewpoint on a long hiking trail'},{id:'b',sceneId:'b',title:'Second'}]})
-      window.ui=v.mountControls({autoHide:.3})
+      window.ui=v.mountControls()
       window.uiEl=id=>ui.element.shadowRoot.getElementById(id)
     })
     await until(()=>v.route.snapshot.state==='paused')
@@ -254,10 +257,10 @@ export async function testToolbar(browser) {
     await page.locator('#back').click()
     await until(()=>v.route.snapshot.index===0 && v.route.snapshot.state==='playing')
     await page.locator('#policy').selectOption('auto')
-    await check(()=>uiEl('seek').max==='6')
+    await check(()=>uiEl('seek').max==='24')
     await page.locator('#chapters').selectOption('b')
     await until(()=>v.route.snapshot.index===1 && v.route.snapshot.state==='playing')
-    await page.evaluate(()=>{v.route.seek(3)})
+    await page.evaluate(()=>{v.route.seek(v.route.snapshot.duration)})
     await check(()=>v.route.snapshot.state==='finished' && uiEl('play').title==='Restart tour')
     await page.locator('#play').click()
     await until(()=>v.route.snapshot.index===0)
