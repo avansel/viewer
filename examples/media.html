@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Media lab · Avansel Viewer</title>
+<style>
+  body{margin:auto;max-width:920px;padding:1.5rem;background:#10171b;color:#f3f8fb;font:16px/1.45 system-ui,sans-serif}
+  h1{margin:0;font-weight:550;letter-spacing:-.04em} p{color:#bfccd1}
+  #stage{height:clamp(265px,52vh,660px);border-radius:12px;overflow:hidden;background:black}
+  nav,section{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;padding:1rem 0}
+  button{font:inherit;font-size:14px;background:#283840;color:inherit;cursor:pointer;border:none;border-radius:8px;min-height:44px;padding:.55rem 1rem}
+  button:hover{background:#37505f} button:disabled{opacity:.4;cursor:auto}
+  button[aria-pressed=true],.avansel-hotspot{background:#a2e2c8;color:#0a2b22}
+  output{font-size:14px;color:#a2e2c8} input{accent-color:#a2e2c8;min-width:0}
+  #scrub{width:min(220px,45vw)} details{padding-bottom:1em} summary{cursor:pointer}
+  [hidden]{display:none!important}
+  #stage canvas{cursor:grab} #stage canvas:active{cursor:grabbing}
+  #crop{background:#19262c;border-radius:12px;padding:12px}
+  #scale{font-variant-numeric:tabular-nums;min-width:4em}
+  #zoom{width:min(185px,36vw)}
+</style>
+<h1>Media lab</h1>
+<p>Scroll or pinch to zoom towards a detail. Drag to explore the frame, even while a video is paused.</p>
+<nav aria-label="Scenes"></nav>
+<div id="stage"></div>
+<section aria-label="Playback">
+  <button id="play" type="button">Play</button>
+  <input id="scrub" aria-label="Seek video" type="range" min="0" max="2" value="0" step=".01">
+  <button id="mute" type="button">Mute</button>
+  <label>Volume <input type="range" aria-label="Master volume" id="volume" min="0" max="1" step=".01" value=".4"></label>
+</section>
+<section id="crop" aria-label="Flat photo and video framing" hidden>
+  <label>Zoom <input id="zoom" type="range" min="1" max="2" step=".01" value="1"></label>
+  <output id="scale"></output>
+  <button id="push">Zoom in</button>
+  <button id="sweep">Pan left to right</button>
+  <button id="fit">Reset</button>
+</section>
+<output id="status" aria-live="polite"></output>
+<section aria-label="Media inserts">
+  <button id="overlay">Open video</button>
+  <button id="world">Place screen here</button>
+</section>
+<details><summary>Sound check</summary>
+  <p>Two low-level test signals simulate background audio and narration. Start the background, then the voice. Change scenes to stop the voice and return the background to its original volume.</p>
+  <button id="bed">Start background</button> <button id="voice">Start voice</button>
+</details>
+<script type="module">
+  import {Avansel} from '/build/avansel.js'
+  import {chart} from './fixture.js'
+  const find = selector => document.querySelector(selector)
+  const viewer = new Avansel(find('#stage')).start()
+  const clip = './chart.webm'
+  const photo = chart('Photo',600,400)
+  const insert = {type:'video',source:clip,placement:'overlay',label:'Test clip',options:{loop:true}}
+  const scenes = [
+    {id:'Video',type:'video',source:clip,options:{poster:photo,defer:true}},
+    {id:'Photo',type:'image',source:photo},
+    {id:'Panorama',type:'sphere',source:chart('Panorama',2048,1024),
+      hotspots:[{id:'screen',lng:90,lat:0,label:'Watch clip',insert}]},
+    {id:'360° video',type:'video360',source:clip,options:{minFov:22},
+      hotspots:[{id:'back',lng:72,lat:14,label:'Panorama',target:'Panorama'}]}
+  ]
+  for (const {id} of scenes) {
+    const button = document.createElement('button')
+    button.textContent = id
+    button.onclick = () => viewer.goToScene(id)
+    find('nav').append(button)
+  }
+  const status = text => {find('#status').textContent = text}
+  const play = find('#play'), scrub = find('#scrub')
+  function refresh() {
+    const media = viewer.media
+    play.disabled = !media
+    play.textContent = media?.ended ? 'Replay' : media?.paused === false ? 'Pause' : 'Play'
+    scrub.disabled = !media || !Number.isFinite(media.duration)
+    if (!scrub.disabled) scrub.max = media.duration
+    scrub.value = media?.currentTime ?? 0
+  }
+  const audio = viewer.audio
+  audio.setVolume(.4)
+  function frameControls() {
+    const state = viewer.getFraming()
+    find('#crop').hidden = !state
+    if (!state) return
+    find('#zoom').max = state.maxZoom
+    find('#zoom').value = state.zoom
+    find('#scale').value = state.zoom.toFixed(2)+'×'
+  }
+  viewer.canvas.addEventListener('framingChanged',frameControls)
+  viewer.canvas.addEventListener('sceneChanged',()=>{
+    const current = viewer.getSceneId()
+    for (const button of document.querySelectorAll('nav button'))
+      button.setAttribute('aria-pressed',String(button.textContent===current))
+    find('#world').disabled = ['Photo','Video'].includes(current)
+    frameControls()
+    find('#voice').textContent = 'Start voice'
+    status(current)
+    refresh()
+  })
+  for (const name of ['mediaReady','mediaChange','mediaEnded']) viewer.canvas.addEventListener(name,refresh)
+  for (const name of ['panoError','mediaError','mediaBlocked']) viewer.canvas.addEventListener(name,()=>status(name))
+  play.onclick = async () => {
+    const media = viewer.media
+    if (!media.paused) return media.pause()
+    try { await (media.ended ? media.replay() : media.play()) } catch (error) { status(error.message) }
+  }
+  scrub.oninput = () => viewer.media.seek(+scrub.value)
+  find('#volume').oninput = e => audio.setVolume(+e.target.value)
+  find('#mute').onclick = e => {
+    audio.setMuted(!audio.muted)
+    e.target.textContent = audio.muted ? 'Unmute' : 'Mute'
+  }
+  find('#overlay').onclick = () => viewer.openMedia(insert)
+  find('#world').onclick = () => viewer.openMedia({...insert,placement:'world',...viewer.getView(),width:34})
+  find('#zoom').oninput = e => viewer.setFraming({zoom:+e.target.value})
+  find('#fit').onclick = () => viewer.resetFraming()
+  find('#push').onclick = () => viewer.resetFraming().animateFraming({zoom:2,x:.64,y:.45},{duration:2.2})
+  find('#sweep').onclick = () => {
+    viewer.setFraming({zoom:1.85,x:0,y:.5})
+    viewer.animateFraming({x:1},{duration:3.5})
+  }
+  function toggle(id,kind,scope,label) {
+    find('#'+id).onclick = async e => {
+      try {
+        await audio.unlock()
+        const track = audio.getTrack(id) ?? audio.addTrack({id,source:'./tone.wav',kind,scope,loop:true,volume:.4})
+        if (track.paused) await track.play()
+        else track.pause()
+        e.target.textContent = (track.paused ? 'Start ' : 'Pause ')+label
+      } catch (error) { status(error.message) }
+    }
+  }
+  toggle('bed','ambience','tour','background')
+  toggle('voice','narration','scene','voice')
+  viewer.setScenes(scenes,{transition:'crossfade'})
+</script>
+</html>

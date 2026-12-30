@@ -30,6 +30,129 @@ export interface SphereOptions extends ZoomOptions {
   align?: 'legacy' | 'center'
   yawOffset?: number
 }
+export interface Framing {
+  fit?: 'contain' | 'cover'
+  /** Alignment in available or cropped space. 0 = left/top, 1 = right/bottom. */
+  x?: number
+  y?: number
+  /** Magnification relative to the fitted frame, at least 1. */
+  zoom?: number
+}
+export interface FlatOptions extends Framing {
+  /** Optional fixed zoom limit. Defaults to a limit based on source and viewport pixels. */
+  maxZoom?: number
+}
+export type FramingState = Required<FlatOptions>
+export type FlatLevel = Level & {height: number}
+export interface PlaybackOptions {
+  volume?: number
+  muted?: boolean
+  loop?: boolean
+}
+export interface VideoOptions extends PlaybackOptions {
+  poster?: string
+  /** Wait for play or seek before fetching video. Requires a poster. */
+  defer?: boolean
+}
+export interface Playback {
+  readonly paused: boolean
+  readonly ended: boolean
+  readonly duration: number
+  readonly currentTime: number
+  readonly muted: boolean
+  readonly volume: number
+  readonly loop: boolean
+  play(): Promise<void>
+  pause(): void
+  replay(): Promise<void>
+  seek(seconds: number): void
+  setVolume(volume: number): void
+  setMuted(muted: boolean): void
+  setLoop(loop: boolean): void
+}
+export interface MediaEventDetail {
+  sceneId: string | null
+  source: string
+  role: 'scene' | 'insert' | 'track'
+  id?: string
+  playback: Playback | null
+  event: string
+  error?: unknown
+}
+export interface TrackSpec extends PlaybackOptions {
+  id: string
+  source: string
+  kind: 'narration' | 'music' | 'ambience' | 'effect'
+  /** Defaults to scene. Tour tracks survive successful scene changes. */
+  scope?: 'scene' | 'tour'
+  /** Initial position in the source, in seconds. */
+  offset?: number
+  /** Optional voice language, e.g. ru or en. */
+  language?: string
+  /** World direction for stereo panning. */
+  direction?: Direction
+}
+export interface AudioTrack extends Playback {
+  readonly id: string
+  fadeTo(volume: number, seconds: number): void
+}
+export interface AudioMixer {
+  readonly unlocked: boolean
+  readonly volume: number
+  readonly muted: boolean
+  readonly ducked: boolean
+  readonly language: string | null
+  /** Call directly inside a user gesture, before playing independent tracks. */
+  unlock(): Promise<void>
+  addTrack(spec: TrackSpec): AudioTrack
+  getTrack(id: string): AudioTrack | null
+  removeTrack(id: string): void
+  setVolume(volume: number): void
+  setMuted(muted: boolean): void
+  setDucking(level: number, seconds?: number): void
+  /** Pause other tagged voices. Start the chosen track explicitly. */
+  setLanguage(language: string | null): void
+}
+export type FlatSource =
+  | {type: 'image'; source: string; options?: FlatOptions}
+  | {type: 'video'; source: string; options?: VideoOptions & FlatOptions}
+/** A native rectangular tile pyramid. The resolver receives face 'f' and zero-based indices. */
+export type TiledImage = {
+  type: 'image'
+  levels: FlatLevel[]
+  source: () => TileResolver
+  options?: FlatOptions
+}
+/** Full mono equirectangular video. The legacy seam and orientation match sphere. */
+export type VideoSphere = {
+  type: 'video360'
+  source: string
+  options?: VideoOptions & Omit<SphereOptions, 'coverage'>
+}
+export type MediaInsert = {
+  label: string
+  labels?: {play?: string; pause?: string; close?: string}
+} & ({type: 'image'; source: string} | {type: 'video'; source: string; options?: VideoOptions}) & (
+  {placement: 'overlay'} |
+  /** Angular size in degrees. Omit height to preserve the media aspect ratio. */
+  ({placement: 'world'; width: number; height?: number} & Direction)
+)
+export interface InsertEventDetail {
+  sceneId: string | null
+  placement: MediaInsert['placement']
+  source: string
+  state: 'opening' | 'ready' | 'closed'
+}
+export type MediaEventMap = {
+  [K in 'mediaReady' | 'mediaChange' | 'mediaEnded' | 'mediaBlocked' | 'mediaError']: CustomEvent<MediaEventDetail>
+} & {
+  insertChanged: CustomEvent<InsertEventDetail>
+  framingChanged: CustomEvent<FramingState>
+}
+export type ViewerCanvas = {
+  addEventListener<K extends keyof MediaEventMap>(type: K, listener: (this: HTMLCanvasElement, event: MediaEventMap[K]) => void, options?: boolean | AddEventListenerOptions): void
+  removeEventListener<K extends keyof MediaEventMap>(type: K, listener: (this: HTMLCanvasElement, event: MediaEventMap[K]) => void, options?: boolean | EventListenerOptions): void
+} & HTMLCanvasElement
 export type GyroscopeState = 'unsupported' | 'permission-required' | 'disabled' | 'requesting' |
   'starting' | 'active' | 'paused' | 'denied' | 'error'
 export interface GyroscopeOptions {
@@ -74,7 +197,13 @@ export interface Arrival {
 export function mapHeading(lng: number, sourceNorth: number, targetNorth: number): number
 export function resolveArrival(source: SceneSpec | null, target: SceneSpec, current: CameraPosition, options?: LinkOptions): Arrival
 
-export interface Hotspot extends Direction, LinkOptions { id: string; label: string; target?: string }
+export interface Hotspot extends Direction, LinkOptions {
+  id: string
+  label: string
+  target?: string
+  /** Mutually exclusive with target. Cancel hotspotClick to intercept either action. */
+  insert?: MediaInsert
+}
 export interface Polygon extends LinkOptions { id: string; label: string; vertices: Direction[]; target?: string }
 export type SceneSpec = {
   id: string
@@ -83,7 +212,8 @@ export type SceneSpec = {
   hotspots?: Hotspot[]
   polygons?: Polygon[]
 } & ({type: 'sphere'; source: string; options?: SphereOptions}
-  | {type: 'multires'; source: TileSource; levels: Level[]; options?: ZoomOptions})
+  | {type: 'multires'; source: TileSource; levels: Level[]; options?: ZoomOptions}
+  | FlatSource | TiledImage | VideoSphere)
 
 export type Easing = (progress: number) => number
 export type EasingName = 'linear' | `ease${'In' | 'Out' | 'InOut'}${'Quad' | 'Cubic' | 'Sine' | 'Expo'}`
@@ -157,7 +287,7 @@ export class Tweens {
 export class Avansel {
   constructor(container: Element)
   readonly container: Element
-  readonly canvas: HTMLCanvasElement
+  readonly canvas: ViewerCanvas
   sphere(source: string, options?: SphereOptions): this
   multires(levels: Level[], source: TileSource, options?: ZoomOptions): this
   /** Use 0.3.2 drag smoothing or the default direct drag with release inertia. */
@@ -187,6 +317,18 @@ export class Avansel {
   setScenes(scenes: SceneSpec[], start?: string | TourOptions, defaults?: TourOptions): this
   goToScene(id: string, options?: LinkOptions): this
   getSceneId(): string | null
+  /** Video for the committed scene. Remains available on the final frame. */
+  readonly media: Playback | null
+  readonly audio: AudioMixer
+  readonly insertMedia: Playback | null
+  openMedia(insert: MediaInsert): this
+  closeMedia(): this
+  setFraming(frame: Framing): this
+  /** Snapshot of the active flat frame, or null for panoramic scenes. */
+  getFraming(): FramingState | null
+  resetFraming(): this
+  /** Move the crop and zoom independently of video playback. Duration is in seconds. */
+  animateFraming(frame: Omit<Framing,'fit'>, options: TweenTiming): TweenHandle
   addHotspot(marker: Hotspot): this
   updateHotspot(id: string, changes: Partial<Hotspot>): this
   removeHotspot(id: string): this

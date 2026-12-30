@@ -247,7 +247,7 @@ function generateUUID() {
 
 }
 
-function clamp$1( value, min, max ) {
+function clamp$2( value, min, max ) {
 
 	return Math.max( min, Math.min( max, value ) );
 
@@ -520,7 +520,7 @@ var MathUtils = /*#__PURE__*/Object.freeze({
 	DEG2RAD: DEG2RAD,
 	RAD2DEG: RAD2DEG,
 	generateUUID: generateUUID,
-	clamp: clamp$1,
+	clamp: clamp$2,
 	euclideanModulo: euclideanModulo,
 	mapLinear: mapLinear,
 	inverseLerp: inverseLerp,
@@ -1562,8 +1562,8 @@ class Color {
 
 		// h,s,l ranges are in 0.0 - 1.0
 		h = euclideanModulo( h, 1 );
-		s = clamp$1( s, 0, 1 );
-		l = clamp$1( l, 0, 1 );
+		s = clamp$2( s, 0, 1 );
+		l = clamp$2( l, 0, 1 );
 
 		if ( s === 0 ) {
 
@@ -1788,7 +1788,7 @@ class Color {
 
 		ColorManagement.fromWorkingColorSpace( toComponents( this, _rgb ), colorSpace );
 
-		return clamp$1( _rgb.r * 255, 0, 255 ) << 16 ^ clamp$1( _rgb.g * 255, 0, 255 ) << 8 ^ clamp$1( _rgb.b * 255, 0, 255 ) << 0;
+		return clamp$2( _rgb.r * 255, 0, 255 ) << 16 ^ clamp$2( _rgb.g * 255, 0, 255 ) << 8 ^ clamp$2( _rgb.b * 255, 0, 255 ) << 0;
 
 	}
 
@@ -3775,7 +3775,7 @@ class Quaternion {
 
 	angleTo( q ) {
 
-		return 2 * Math.acos( Math.abs( clamp$1( this.dot( q ), -1, 1 ) ) );
+		return 2 * Math.acos( Math.abs( clamp$2( this.dot( q ), -1, 1 ) ) );
 
 	}
 
@@ -4586,7 +4586,7 @@ class Vector3 {
 
 		// clamp, to handle numerical problems
 
-		return Math.acos( clamp$1( theta, -1, 1 ) );
+		return Math.acos( clamp$2( theta, -1, 1 ) );
 
 	}
 
@@ -6983,7 +6983,7 @@ class Euler {
 
 			case 'XYZ':
 
-				this._y = Math.asin( clamp$1( m13, -1, 1 ) );
+				this._y = Math.asin( clamp$2( m13, -1, 1 ) );
 
 				if ( Math.abs( m13 ) < 0.9999999 ) {
 
@@ -7001,7 +7001,7 @@ class Euler {
 
 			case 'YXZ':
 
-				this._x = Math.asin( - clamp$1( m23, -1, 1 ) );
+				this._x = Math.asin( - clamp$2( m23, -1, 1 ) );
 
 				if ( Math.abs( m23 ) < 0.9999999 ) {
 
@@ -7019,7 +7019,7 @@ class Euler {
 
 			case 'ZXY':
 
-				this._x = Math.asin( clamp$1( m32, -1, 1 ) );
+				this._x = Math.asin( clamp$2( m32, -1, 1 ) );
 
 				if ( Math.abs( m32 ) < 0.9999999 ) {
 
@@ -7037,7 +7037,7 @@ class Euler {
 
 			case 'ZYX':
 
-				this._y = Math.asin( - clamp$1( m31, -1, 1 ) );
+				this._y = Math.asin( - clamp$2( m31, -1, 1 ) );
 
 				if ( Math.abs( m31 ) < 0.9999999 ) {
 
@@ -7055,7 +7055,7 @@ class Euler {
 
 			case 'YZX':
 
-				this._z = Math.asin( clamp$1( m21, -1, 1 ) );
+				this._z = Math.asin( clamp$2( m21, -1, 1 ) );
 
 				if ( Math.abs( m21 ) < 0.9999999 ) {
 
@@ -7073,7 +7073,7 @@ class Euler {
 
 			case 'XZY':
 
-				this._z = Math.asin( - clamp$1( m12, -1, 1 ) );
+				this._z = Math.asin( - clamp$2( m12, -1, 1 ) );
 
 				if ( Math.abs( m12 ) < 0.9999999 ) {
 
@@ -28925,9 +28925,14 @@ function patch(c, radius, u0 = 0, v0 = 0, u1 = 1, v1 = 1) {
     return g;
 }
 
-const { degToRad: degToRad$1, radToDeg: radToDeg$1, clamp } = MathUtils;
+const { degToRad: degToRad$1, radToDeg: radToDeg$1, clamp: clamp$1 } = MathUtils;
 const historyMs = 160;
 const holdMs = 300;
+// Both projection modes approach the target in field-of-view units.
+const smoothing = (seconds) => 1 - Math.exp(-9 * seconds);
+function approach(from, to, alpha, span) {
+    return alpha === 1 || Math.abs(to - from) < Math.max(1e-9, span / 10000) ? to : from + (to - from) * alpha;
+}
 // Project the grabbed ray back onto the pointer's new screen position.
 // With a level horizon and a perspective camera its elevation satisfies
 // sin(elevation) = (sin(pitch) + v*cos(pitch))/sqrt(1 + u*u + v*v).
@@ -28940,7 +28945,7 @@ function trackPoint(start, origin, to, rect, gain) {
     const p0 = degToRad$1(start.lat);
     const alt = (Math.sin(p0) + v0 * Math.cos(p0)) / Math.hypot(1, u0, v0);
     const value = (alt * Math.hypot(1, u, v)) / Math.hypot(1, v);
-    const p = Math.asin(clamp(value, -1, 1)) - Math.atan(v);
+    const p = Math.asin(clamp$1(value, -1, 1)) - Math.atan(v);
     const d0 = Math.cos(p0) - v0 * Math.sin(p0);
     const d = Math.cos(p) - v * Math.sin(p);
     // A level horizon cannot track every off-axis ray near a pole.
@@ -28950,7 +28955,7 @@ function trackPoint(start, origin, to, rect, gain) {
     const exactYaw = Math.atan2(u0, Math.max(1e-8, d0)) - Math.atan2(u, Math.max(1e-8, d));
     const flatPitch = p0 + Math.atan(v0) - Math.atan(v);
     return {
-        lat: clamp(radToDeg$1(flatPitch + (p - flatPitch) * weight), -89.99, 89.99),
+        lat: clamp$1(radToDeg$1(flatPitch + (p - flatPitch) * weight), -89.99, 89.99),
         lng: start.lng + radToDeg$1(flatYaw + (exactYaw - flatYaw) * weight)
     };
 }
@@ -29024,7 +29029,7 @@ class DragMotion {
         // Event timestamps can have a different time origin from the render loop in WebKit.
         this.stamp = now;
     }
-    advance(now, current) {
+    advance(now, current, bounds) {
         if (!this.velocity)
             return;
         if (this.config.decayMs <= 0) {
@@ -29040,13 +29045,17 @@ class DragMotion {
         const friction = Math.exp(-dt / tau);
         const travel = (tau * (1 - friction)) / 1000;
         const velocity = this.velocity;
-        const next = {
-            ...current,
-            lat: clamp(current.lat + velocity.lat * travel, -89.99, 89.99),
-            lng: current.lng + velocity.lng * travel
+        const lat = current.lat + velocity.lat * travel;
+        const lng = current.lng + velocity.lng * travel;
+        const next = { ...current,
+            lat: bounds ? clamp$1(lat, 0, bounds.lat) : clamp$1(lat, -89.99, 89.99),
+            lng: bounds ? clamp$1(lng, 0, bounds.lng) : lng
         };
-        if (Math.abs(next.lat) >= 89.99)
+        // Stop only the blocked component so diagonal motion can slide along an edge.
+        if (bounds ? lat <= 0 || lat >= bounds.lat : Math.abs(next.lat) >= 89.99)
             velocity.lat = 0;
+        if (bounds && (lng <= 0 || lng >= bounds.lng))
+            velocity.lng = 0;
         velocity.lng *= friction;
         velocity.lat *= friction;
         if (Math.hypot(velocity.lng, velocity.lat) < current.fov * 0.008)
@@ -29387,7 +29396,7 @@ class Handle {
             job.finish(completed);
         }
         catch (error) {
-            report(error);
+            report$1(error);
         }
     }
     tick(delta) {
@@ -29399,12 +29408,12 @@ class Handle {
         }
         catch (error) {
             this.cancel();
-            report(error);
+            report$1(error);
         }
     }
 }
 // A user callback must not stop the renderer or other channels.
-function report(error) {
+function report$1(error) {
     if (typeof globalThis.reportError === 'function')
         globalThis.reportError(error);
     else
@@ -29784,6 +29793,8 @@ class Controls {
             this.setDrag({ ...this.motion.config, direct });
     }
     setDrag(settings) {
+        if (settings.direct !== this.motion.config.direct)
+            this.flat?.stop();
         if ([...this.pointers.values()].some(p => p.pointerType === 'mouse'))
             this.reset();
         else if (settings.direct !== this.motion.config.direct) {
@@ -29804,6 +29815,7 @@ class Controls {
         this.hover = new MouseHover();
         this.auto = new AutoRotate();
         this.transitioning = false;
+        this.locked = false;
         this.aspect = 0;
         this.turn = 1;
         this.tween = true;
@@ -29818,11 +29830,14 @@ class Controls {
         this.moved = false;
         this.listeners = new AbortController();
         this.down = (e) => {
+            if (this.locked || (this.flat && this.transitioning))
+                return;
             if (this.captureLossTimer !== undefined)
                 this.reset();
             if (e.button !== 0 || this.pointers.size >= 2)
                 return;
             e.preventDefault();
+            this.flat?.stop();
             this.auto.interrupt();
             this.motion.stop();
             if (e.pointerType !== 'mouse')
@@ -29837,11 +29852,13 @@ class Controls {
             this.moved = this.pointers.size > 1;
             this.rebase();
             if (!this.moved && this.useMouseMotion(e.pointerType))
-                this.motion.sample(performance.now(), this.start);
+                this.motion.sample(performance.now(), this.flat?.position() ?? this.start);
         };
         this.move = (e) => {
+            if (this.locked)
+                return;
             if (!this.pointers.has(e.pointerId)) {
-                if (this.hover.enabled && e.pointerType === 'mouse' && !e.buttons && !this.isInteracting &&
+                if (!this.flat && this.hover.enabled && e.pointerType === 'mouse' && !e.buttons && !this.isInteracting &&
                     !this.transitioning && !this.gyro.active && !this.motion.moving &&
                     this.viewJob?.state !== 'running' && this.viewJob?.state !== 'paused') {
                     this.hover.point(e.clientX, e.clientY, this.canvas.getBoundingClientRect());
@@ -29888,6 +29905,7 @@ class Controls {
             this.reset();
         };
         this.reset = () => {
+            this.flat?.stop();
             this.clearHover();
             this.clearCaptureLoss();
             this.motion.stop();
@@ -29899,6 +29917,8 @@ class Controls {
             this.target = this.current();
         };
         this.wheel = (e) => {
+            if (this.locked || (this.flat && this.transitioning))
+                return;
             e.preventDefault();
             e.stopPropagation();
             if (!e.deltaY)
@@ -29909,6 +29929,8 @@ class Controls {
             this.tweens.cancel(this);
             const units = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.canvas.clientHeight : 1;
             const factor = Math.exp(MathUtils.clamp(e.deltaY * units / 1000, -2, 2));
+            if (this.flat)
+                return this.flat.wheel(e, 1 / factor);
             this.target.fov = MathUtils.clamp(this.target.fov * factor, this.fovMin, this.fovMax);
             if (!this.tween)
                 this.apply(1);
@@ -29958,6 +29980,7 @@ class Controls {
     current() { return { lat: this.lat, lng: this.lng, fov: this.fov }; }
     position() { return { lat: this.lat, lng: normLng(this.lng), fov: this.fov }; }
     setTween(enabled) {
+        this.flat?.stop();
         this.motion.stop();
         this.tween = enabled;
         this.target = this.current();
@@ -30040,12 +30063,34 @@ class Controls {
         this.motion.sample(time, this.current());
     }
     releaseDrag(pointerType, time = performance.now()) {
-        const pause = this.motion.release(time, this.fov);
+        const pause = this.motion.release(time, this.flat ? 1 : this.fov);
         this.canvas.dispatchEvent(new CustomEvent('dragRelease', {
             detail: { pointerType, pause, speed: this.motion.speed }
         }));
     }
     moveTo(e, time) {
+        if (this.flat) {
+            const previous = this.pointers.get(e.pointerId);
+            const next = { x: e.clientX, y: e.clientY, pointerType: e.pointerType };
+            if (!this.moved && Math.hypot(next.x - previous.x, next.y - previous.y) < 3)
+                return;
+            this.moved = true;
+            this.pointers.set(e.pointerId, next);
+            const [a, b] = this.pointers.values();
+            if (!b) {
+                const inertia = this.useMouseMotion(e.pointerType);
+                const flat = this.flat;
+                flat.drag(previous, next, e.pointerType === 'mouse' && this.tween && !inertia, inertia ? this.motion.config.gain : 1);
+                if (inertia && this.flat === flat)
+                    this.motion.sample(time, flat.position());
+                return;
+            }
+            const fixed = a === next ? b : a;
+            const center = (p) => ({ x: (p.x + fixed.x) / 2, y: (p.y + fixed.y) / 2 });
+            const span = (p) => Math.max(1, Math.hypot(p.x - fixed.x, p.y - fixed.y));
+            this.flat.gesture(center(previous), center(next), span(next) / span(previous));
+            return;
+        }
         this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType });
         const [a, b] = this.pointers.values();
         if (b) {
@@ -30078,7 +30123,7 @@ class Controls {
         const single = primary && this.pointers.size === 1 && this.useMouseMotion(prev.pointerType);
         // Some browsers report the final displacement only on pointerup. A
         // buttons=0 fallback can be a later hover, so never use its position.
-        if (single && explicitUp && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) >= 2)
+        if ((single || this.flat) && explicitUp && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) >= 2)
             this.moveTo(e, time);
         const click = explicitUp && !this.moved && e.button === 0 &&
             Math.hypot(e.clientX - this.anchor.x, e.clientY - this.anchor.y) < 3;
@@ -30088,7 +30133,7 @@ class Controls {
             this.releaseDrag(e.pointerType, time);
         else
             this.motion.stop();
-        if (click)
+        if (click && !this.flat)
             this.canvas.dispatchEvent(new CustomEvent('panoClick', { detail: e }));
     }
     clearCaptureLoss() {
@@ -30109,6 +30154,7 @@ class Controls {
             this.rebase();
     }
     stopDrag() {
+        this.flat?.stop();
         this.clearHover();
         if (this.isInteracting)
             this.reset();
@@ -30116,8 +30162,10 @@ class Controls {
             this.motion.stop();
     }
     tick(delta) {
-        if (this.transitioning)
+        if (this.transitioning || this.locked)
             return;
+        if (this.flat)
+            return this.flat.tick(delta);
         if (this.gyro.active && (this.isInteracting || this.motion.moving ||
             this.target.lng !== this.lng || this.target.lat !== this.lat))
             this.gyro.recenter();
@@ -30141,7 +30189,7 @@ class Controls {
         }
         if (this.target.lng !== this.lng || this.target.lat !== this.lat || this.target.fov !== this.fov) {
             if (this.tween)
-                this.apply(1 - Math.exp(-9 * delta));
+                this.apply(smoothing(delta));
             return;
         }
         // Idle time excludes gestures, inertia, manual smoothing and camera tweens.
@@ -30162,12 +30210,11 @@ class Controls {
         }
     }
     apply(alpha) {
-        const approach = (from, to) => alpha === 1 || Math.abs(to - from) < Math.max(1e-9, this.fov / 10000) ? to : from + (to - from) * alpha;
         if (this.coverage)
             this.target = fit(this.coverage, this.aspect, this.target);
-        let lat = approach(this.lat, this.target.lat);
-        let lng = approach(this.lng, this.target.lng);
-        let fov = approach(this.fov, this.target.fov);
+        let lat = approach(this.lat, this.target.lat, alpha, this.fov);
+        let lng = approach(this.lng, this.target.lng, alpha, this.fov);
+        let fov = approach(this.fov, this.target.fov, alpha, this.fov);
         if (this.coverage)
             ({ lat, lng, fov } = fit(this.coverage, this.aspect, { lat, lng, fov }));
         const moved = lat !== this.lat || lng !== this.lng;
@@ -30191,6 +30238,7 @@ class Controls {
         }
     }
     destroy() {
+        this.flat = undefined;
         this.gyro.destroy();
         this.auto.destroy();
         this.listeners.abort();
@@ -30282,20 +30330,25 @@ function sphereOptions(options = {}) {
         throw new RangeError('Use coverage.center for the image heading');
     return { ...options, ...validated };
 }
+function sphereMesh(options) {
+    const geometry = options.coverage ? patch(options.coverage, pano.tileBase) :
+        new SphereGeometry(pano.tileBase, 64, 64).scale(-1, 1, 1);
+    const mesh = new Mesh(geometry, new MeshBasicMaterial());
+    mesh.rotation.y = ((options.align === 'center' ? 90 : 0) + (options.yawOffset ?? 0)) * Math.PI / 180;
+    return mesh;
+}
+function zoomFloor(canvas, pixels, hfov = 360) {
+    return Math.min(70, Math.max(1, canvas.clientWidth) * hfov / (pixels * pano.pixelZoom));
+}
 class Sphere {
     constructor(source, controls, hooks, options) {
         this.controls = controls;
         this.image = new Image();
         this.coverage = options.coverage;
-        const geometry = this.coverage ? patch(this.coverage, pano.tileBase) :
-            new SphereGeometry(pano.tileBase, 64, 64);
-        if (!this.coverage)
-            geometry.scale(-1, 1, 1);
         const map = new Texture();
-        this.instance = new Mesh(geometry, new MeshBasicMaterial({ map }));
-        const offset = options.yawOffset ?? 0;
+        this.instance = sphereMesh(options);
+        this.instance.material.map = map;
         this.minimum = options.minFov;
-        this.instance.rotation.y = ((options.align === 'center' ? 90 : 0) + offset) * Math.PI / 180;
         this.image.crossOrigin = 'anonymous';
         this.image.onload = () => {
             map.image = this.image;
@@ -30309,8 +30362,7 @@ class Sphere {
     minFov() {
         if (this.minimum !== undefined)
             return this.minimum;
-        const width = Math.max(1, this.controls.canvas.clientWidth);
-        return Math.min(70, width * (this.coverage?.hfov ?? 360) / (this.image.naturalWidth * pano.pixelZoom));
+        return zoomFloor(this.controls.canvas, this.image.naturalWidth, this.coverage?.hfov);
     }
     get() { return this.instance; }
     dispose() {
@@ -30324,15 +30376,35 @@ class Sphere {
     }
 }
 
-// Partial images stay in their native pixel grid. No empty cube faces or
-// second full-resolution reprojection, even if the author moves the horizon.
-class Raster {
-    constructor(levels, source, controls, hooks, coverage, minimum) {
+function checkGrid(levels) {
+    if (!Array.isArray(levels) || !levels.length || levels.length > pano.maxLevels)
+        throw new RangeError('Invalid raster levels');
+    for (const [index, { size, height, tileSize }] of levels.entries()) {
+        if (![size, height, tileSize].every(n => Number.isSafeInteger(n) && n > 0) ||
+            size <= (levels[index - 1]?.size ?? 0) ||
+            Math.ceil(size / tileSize) * Math.ceil(height / tileSize) > (index ? 4096 : 16))
+            throw new RangeError('Invalid raster dimensions');
+    }
+}
+function cellsFor({ size, height, tileSize }, level) {
+    const cells = [];
+    for (let y = 0; y * tileSize < height; y++)
+        for (let x = 0; x * tileSize < size; x++) {
+            const u = x * tileSize / size, v = y * tileSize / height;
+            const r = Math.min(1, (x + 1) * tileSize / size), b = Math.min(1, (y + 1) * tileSize / height);
+            cells.push({ x, y, level, key: [level, x, y].join('/'), rect: [u, v, r, b] });
+        }
+    return cells;
+}
+// A base grid stays visible while the next visible strip loads. The same
+// cache and cancellation rules apply to projected panoramas and flat images.
+class TileGrid {
+    constructor(levels, resolve, hooks, mesh, refresh) {
         this.levels = levels;
-        this.controls = controls;
+        this.resolve = resolve;
         this.hooks = hooks;
-        this.coverage = coverage;
-        this.minimum = minimum;
+        this.mesh = mesh;
+        this.refresh = refresh;
         this.group = new Group();
         this.cache = new Map();
         this.wanted = new Set();
@@ -30340,94 +30412,57 @@ class Raster {
         this.ready = false;
         this.detailed = false;
         this.disposed = false;
-        this.update = () => {
-            if (this.disposed)
-                return;
-            const camera = this.controls.camera.get();
-            const target = Math.max(1, this.controls.canvas.clientHeight) * this.coverage.hfov / camera.fov;
-            let idx = 0;
-            if (this.ready)
-                while (idx < this.levels.length - 1 && this.levels[idx].size < target)
-                    idx++;
-            const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-            const visible = (cell) => frustum.intersectsSphere(cell.bounds);
-            let detail = [];
-            while (idx > 0) {
-                detail = this.cells[idx].filter(visible);
-                if (detail.length <= 48)
-                    break;
-                idx--;
-            }
-            const active = idx ? this.cells[0].concat(detail) : this.cells[0];
-            this.wanted = new Set(active.map(cell => cell.key));
-            // Keep just the last complete level while the replacement loads.
-            for (const key of this.cache.keys()) {
-                if (!this.wanted.has(key) && !this.displayed.has(key))
-                    this.remove(key);
-            }
-            for (const { key, level, x, y, rect } of active) {
-                if (this.cache.has(key))
-                    continue;
-                this.detailed = false;
-                const url = this.resolve('f', level, x, y);
-                const image = new Image();
-                const entry = { image };
-                this.cache.set(key, entry);
-                image.crossOrigin = 'anonymous';
-                image.onerror = () => this.hooks.error(url, !level && !this.ready);
-                image.onload = () => {
-                    if (this.cache.get(key) !== entry)
-                        return;
-                    const map = new Texture(image);
-                    map.generateMipmaps = false;
-                    map.minFilter = LinearFilter;
-                    map.needsUpdate = true;
-                    entry.mesh = new Mesh(patch(this.coverage, pano.tileBase - level, ...rect), new MeshBasicMaterial({ map }));
-                    this.group.add(entry.mesh);
-                    this.complete();
-                };
-                image.src = url;
-            }
-            this.complete();
-        };
-        if (!levels.length || levels.length > pano.maxLevels)
-            throw new RangeError('Invalid raster levels');
-        this.levels = levels.map(l => ({ ...l }));
-        this.cells = this.levels.map(({ size, height, tileSize }, level) => {
-            if (![size, height, tileSize].every(n => Number.isSafeInteger(n) && n > 0) ||
-                size <= (levels[level - 1]?.size ?? 0) ||
-                Math.ceil(size / tileSize) * Math.ceil(height / tileSize) > (level ? 4096 : 16))
-                throw new RangeError('Invalid raster dimensions');
-            const cells = [];
-            for (let y = 0; y * tileSize < height; y++)
-                for (let x = 0; x * tileSize < size; x++) {
-                    const u = x * tileSize / size, v = y * tileSize / height;
-                    const r = Math.min(1, (x + 1) * tileSize / size), b = Math.min(1, (y + 1) * tileSize / height);
-                    const top = latitude(coverage, v), bottom = latitude(coverage, b);
-                    const rad = Math.PI / 180, lat = (top + bottom) * rad / 2;
-                    const lng = (coverage.center + coverage.hfov * ((u + r) / 2 - .5)) * rad;
-                    const radius = pano.tileBase - level;
-                    const center = new Vector3(Math.cos(lng) * Math.cos(lat), Math.sin(lat), Math.sin(lng) * Math.cos(lat)).multiplyScalar(radius);
-                    // A meridian followed by the centre parallel bounds the chord length.
-                    const reach = Math.min(2, rad * ((top - bottom) + Math.cos(lat) * coverage.hfov * (r - u)) / 2);
-                    cells.push({ x, y, level, key: [level, x, y].join('/'), rect: [u, v, r, b], bounds: new Sphere$1(center, radius * reach) });
-                }
-            return cells;
-        });
-        this.resolve = typeof source === 'string' ? () => source : source();
-        this.controls.canvas.addEventListener('viewChanged', this.update);
-        try {
-            this.update();
-        }
-        catch (error) {
-            this.dispose();
-            throw error;
-        }
+        checkGrid(levels);
+        this.cells = levels.map(cellsFor);
     }
-    get() { return this.group; }
-    minFov() {
-        return this.minimum ?? Math.min(70, Math.max(1, this.controls.canvas.clientWidth) * this.coverage.hfov /
-            (this.levels[this.levels.length - 1].size * pano.pixelZoom));
+    update(target, visible) {
+        if (this.disposed)
+            return;
+        let idx = 0;
+        if (this.ready)
+            while (idx < this.levels.length - 1 && this.levels[idx].size < target)
+                idx++;
+        let detail = [];
+        while (idx > 0) {
+            detail = this.cells[idx].filter(visible);
+            if (detail.length <= 48)
+                break;
+            idx--;
+        }
+        const active = idx ? this.cells[0].concat(detail) : this.cells[0];
+        this.wanted = new Set(active.map(cell => cell.key));
+        for (const key of this.cache.keys()) {
+            if (!this.wanted.has(key) && !this.displayed.has(key))
+                this.remove(key);
+        }
+        for (const cell of active) {
+            const { key, level, x, y } = cell;
+            if (this.cache.has(key))
+                continue;
+            this.detailed = false;
+            const url = this.resolve('f', level, x, y);
+            const image = new Image();
+            const entry = { image };
+            this.cache.set(key, entry);
+            image.crossOrigin = 'anonymous';
+            image.onerror = () => {
+                if (this.cache.get(key) === entry)
+                    this.hooks.error(url, !level && !this.ready);
+            };
+            image.onload = () => {
+                if (this.cache.get(key) !== entry)
+                    return;
+                const map = entry.texture = new Texture(image);
+                map.generateMipmaps = false;
+                map.minFilter = LinearFilter;
+                map.needsUpdate = true;
+                entry.mesh = this.mesh(cell, map);
+                this.group.add(entry.mesh);
+                this.complete();
+            };
+            image.src = url;
+        }
+        this.complete();
     }
     complete() {
         if (this.disposed || [...this.wanted].some(k => !this.cache.get(k)?.mesh))
@@ -30436,7 +30471,8 @@ class Raster {
         if (!this.ready) {
             this.ready = true;
             this.hooks.ready();
-            this.update();
+            if (!this.disposed)
+                this.refresh();
             return;
         }
         for (const key of this.cache.keys())
@@ -30448,13 +30484,13 @@ class Raster {
         }
     }
     remove(key) {
-        const { mesh, image } = this.cache.get(key);
+        const { mesh, image, texture } = this.cache.get(key);
         this.cache.delete(key);
         image.onerror = image.onload = null;
         if (!image.complete)
             image.removeAttribute('src');
+        texture?.dispose();
         if (mesh) {
-            mesh.material.map.dispose();
             mesh.material.dispose();
             mesh.geometry.dispose();
             mesh.removeFromParent();
@@ -30462,10 +30498,62 @@ class Raster {
     }
     dispose() {
         this.disposed = true;
-        this.controls.canvas.removeEventListener('viewChanged', this.update);
         for (const key of this.cache.keys())
             this.remove(key);
         this.group.removeFromParent();
+    }
+}
+
+// Partial images stay in their native pixel grid. No empty cube faces or
+// second full-resolution reprojection, even if the author moves the horizon.
+class Raster {
+    constructor(levels, source, controls, hooks, coverage, minimum) {
+        this.levels = levels;
+        this.controls = controls;
+        this.coverage = coverage;
+        this.minimum = minimum;
+        this.bounds = new Map();
+        this.update = () => {
+            const camera = this.controls.camera.get();
+            const target = Math.max(1, this.controls.canvas.clientHeight) * this.coverage.hfov / camera.fov;
+            const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+            this.grid.update(target, cell => frustum.intersectsSphere(this.bound(cell)));
+        };
+        this.levels = levels.map(l => ({ ...l }));
+        const resolve = typeof source === 'string' ? () => source : source();
+        this.grid = new TileGrid(this.levels, resolve, hooks, ({ level, rect }, map) => new Mesh(patch(coverage, pano.tileBase - level, ...rect), new MeshBasicMaterial({ map })), this.update);
+        this.controls.canvas.addEventListener('viewChanged', this.update);
+        try {
+            this.update();
+        }
+        catch (error) {
+            this.dispose();
+            throw error;
+        }
+    }
+    get() { return this.grid.group; }
+    minFov() {
+        return this.minimum ?? Math.min(70, Math.max(1, this.controls.canvas.clientWidth) * this.coverage.hfov /
+            (this.levels[this.levels.length - 1].size * pano.pixelZoom));
+    }
+    bound(cell) {
+        if (!this.bounds.has(cell)) {
+            const { coverage } = this;
+            const [u, v, r, b] = cell.rect;
+            const top = latitude(coverage, v), bottom = latitude(coverage, b);
+            const rad = Math.PI / 180, lat = (top + bottom) * rad / 2;
+            const lng = (coverage.center + coverage.hfov * ((u + r) / 2 - .5)) * rad;
+            const radius = pano.tileBase - cell.level;
+            const center = new Vector3(Math.cos(lng) * Math.cos(lat), Math.sin(lat), Math.sin(lng) * Math.cos(lat)).multiplyScalar(radius);
+            // A meridian followed by the centre parallel bounds the chord length.
+            const reach = Math.min(2, rad * ((top - bottom) + Math.cos(lat) * coverage.hfov * (r - u)) / 2);
+            this.bounds.set(cell, new Sphere$1(center, radius * reach));
+        }
+        return this.bounds.get(cell);
+    }
+    dispose() {
+        this.controls.canvas.removeEventListener('viewChanged', this.update);
+        this.grid.dispose();
     }
 }
 
@@ -30826,6 +30914,68 @@ function resolveArrival(source, target, current, options = {}) {
     return { mode: 'default-view', view, fallback: fallback ?? 'missing-calibration' };
 }
 
+function level(value) {
+    if (!Number.isFinite(value) || value < 0 || value > 1)
+        throw new RangeError('Expected a level from 0 to 1');
+    return value;
+}
+function time(value) {
+    if (!Number.isFinite(value) || value < 0)
+        throw new RangeError('Expected nonnegative seconds');
+    return value;
+}
+function playbackOptions(options) {
+    if (options.volume !== undefined)
+        level(options.volume);
+    for (const flag of [options.muted, options.loop]) {
+        if (flag !== undefined && typeof flag !== 'boolean')
+            throw new TypeError('Invalid playback flag');
+    }
+}
+function videoOptions(options) {
+    playbackOptions(options);
+    if (options.defer !== undefined && typeof options.defer !== 'boolean')
+        throw new TypeError('Invalid defer flag');
+    if ((options.poster !== undefined || options.defer) && !(typeof options.poster === 'string' && options.poster.trim()))
+        throw new TypeError('A poster URL is required for deferred video');
+}
+function copyInsert(input) {
+    if (!input || !['image', 'video'].includes(input.type) || typeof input.source !== 'string' ||
+        !input.source.trim() || typeof input.label !== 'string' || !input.label.trim())
+        throw new TypeError('Expected a media insert with a source and label');
+    if (input.placement === 'world') {
+        if (!Number.isFinite(input.lng) || !Number.isFinite(input.lat) || Math.abs(input.lat) > 90 ||
+            ![input.width, input.height ?? input.width].every(n => Number.isFinite(n) && n > 0 && n < 180))
+            throw new RangeError('Expected direction and angular size in (0, 180) degrees');
+    }
+    else if (input.placement !== 'overlay')
+        throw new TypeError('Expected overlay or world placement');
+    const labels = { ...input.labels };
+    if (Object.values(labels).some(label => typeof label !== 'string' || !label.trim()))
+        throw new TypeError('Expected nonempty control labels');
+    if (input.type === 'image')
+        return { ...input, labels };
+    videoOptions(input.options ?? {});
+    return { ...input, labels, options: { ...input.options } };
+}
+function framing({ fit = 'contain', x = .5, y = .5, zoom = 1, maxZoom }) {
+    if (fit !== 'contain' && fit !== 'cover')
+        throw new RangeError('Expected contain or cover');
+    if (!Number.isFinite(zoom) || zoom < 1)
+        throw new RangeError('Expected zoom of at least 1');
+    if (maxZoom !== undefined && (!Number.isFinite(maxZoom) || maxZoom < 1))
+        throw new RangeError('Expected maxZoom of at least 1');
+    return { fit, x: level(x), y: level(y), zoom };
+}
+// Clip coordinates, where +Y points up and normalized frame alignment starts at the top left.
+function fitFrame(frame, mediaAspect, viewportAspect) {
+    const ratio = mediaAspect / viewportAspect;
+    const widthFirst = frame.fit === 'contain' ? ratio >= 1 : ratio < 1;
+    const w = (widthFirst ? 1 : ratio) * frame.zoom;
+    const h = (widthFirst ? 1 / ratio : 1) * frame.zoom;
+    return { w, h, x: (1 - w) * (2 * frame.x - 1), y: (1 - h) * (1 - 2 * frame.y) };
+}
+
 function copyPolygon(data) {
     if (!data.id || !data.label || !Array.isArray(data.vertices) || data.vertices.length < 3 ||
         !data.vertices.every(p => Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 && Number.isFinite(p.lng))) {
@@ -30855,10 +31005,16 @@ function contains(points, x, y) {
     return inside;
 }
 
-function validateHotspot(marker) {
+function copyHotspot(marker) {
     if (!marker.id || !marker.label || !Number.isFinite(marker.lat) ||
         Math.abs(marker.lat) > 90 || !Number.isFinite(marker.lng))
         throw new TypeError('Each hotspot needs an id, label and valid lat/lng');
+    if (marker.insert && marker.target)
+        throw new TypeError('Choose one hotspot action');
+    const copy = { ...marker, ...copyLink(marker) };
+    if (marker.insert !== undefined)
+        copy.insert = copyInsert(marker.insert);
+    return copy;
 }
 const svgNS = 'http://www.w3.org/2000/svg';
 class Overlay {
@@ -30915,7 +31071,7 @@ class Overlay {
         this.root.style.visibility = value ? 'hidden' : '';
     }
     add(marker) {
-        validateHotspot(marker);
+        const data = copyHotspot(marker);
         if (this.markers.has(marker.id))
             throw new Error('Duplicate hotspot id: ' + marker.id);
         const button = document.createElement('button');
@@ -30924,15 +31080,19 @@ class Overlay {
         button.dataset.id = marker.id;
         button.textContent = marker.label;
         button.style.cssText = 'position:absolute;transform:translate(-50%,-50%);pointer-events:auto;touch-action:manipulation';
-        const item = { data: { ...marker, ...copyLink(marker) }, button };
+        const item = { data, button };
         button.addEventListener('click', () => {
             if (this.blocked || this.markers.get(item.data.id) !== item)
                 return;
             const { id, target } = item.data;
             const detail = { id, target, sceneId: this.viewer.getSceneId() };
             const navigate = this.viewer.canvas.dispatchEvent(new CustomEvent('hotspotClick', { detail, cancelable: true }));
-            if (navigate && target && this.markers.get(id) === item)
+            if (!navigate || this.markers.get(id) !== item)
+                return;
+            if (target)
                 this.viewer.goToScene(target, item.data);
+            else if (item.data.insert)
+                this.viewer.openMedia(item.data.insert);
         });
         this.markers.set(marker.id, item);
         this.root.append(button);
@@ -30943,8 +31103,7 @@ class Overlay {
         if (!item)
             throw new Error('Unknown hotspot: ' + id);
         const data = { ...item.data, ...changes, id };
-        validateHotspot(data);
-        item.data = { ...data, ...copyLink(data) };
+        item.data = copyHotspot(data);
         if (item.button.textContent !== data.label)
             item.button.textContent = data.label;
         this.draw();
@@ -31037,19 +31196,21 @@ function sceneMap(scenes) {
     for (const scene of scenes) {
         if (!scene.id || map.has(scene.id))
             throw new Error('Each scene must have a unique id');
-        if (!scene.source || !['sphere', 'multires'].includes(scene.type))
-            throw new TypeError('Expected a sphere or multires source');
+        if (!scene.source || !['sphere', 'multires', 'image', 'video', 'video360'].includes(scene.type) ||
+            (scene.type !== 'multires' && !(scene.type === 'image' && 'levels' in scene) &&
+                (typeof scene.source !== 'string' || !scene.source.trim())))
+            throw new TypeError('Expected a valid scene type and source');
         if (!Object.values(scene.view ?? {}).every(Number.isFinite))
             throw new TypeError('Scene view must contain finite numbers');
         if (scene.northLng !== undefined && !Number.isFinite(scene.northLng))
             throw new TypeError('northLng must be finite');
         const ids = new Set();
         const hotspots = (scene.hotspots ?? []).map(marker => {
-            validateHotspot(marker);
+            const data = copyHotspot(marker);
             if (ids.has(marker.id))
                 throw new Error('Duplicate hotspot id: ' + marker.id);
             ids.add(marker.id);
-            return { ...marker, ...copyLink(marker) };
+            return data;
         });
         const polygons = (scene.polygons ?? []).map(copyPolygon);
         if (new Set(polygons.map(p => p.id)).size !== polygons.length)
@@ -31059,6 +31220,29 @@ function sceneMap(scenes) {
             copy.options = sphereOptions(copy.options);
         if (copy.type === 'multires' && copy.options)
             copy.options = zoomOptions(copy.options);
+        if (copy.type === 'video360') {
+            if (copy.options && 'coverage' in copy.options)
+                throw new TypeError('Video requires full sphere coverage');
+            videoOptions(copy.options ?? {});
+            copy.options = { ...copy.options, ...sphereOptions(copy.options) };
+        }
+        if (copy.type === 'image' || copy.type === 'video') {
+            if (hotspots.length || polygons.length)
+                throw new TypeError('Angular annotations require a panorama');
+            framing(copy.options ?? {});
+            if (copy.type === 'video')
+                videoOptions(copy.options ?? {});
+            if (copy.type === 'image' && 'levels' in copy) {
+                if (typeof copy.source !== 'function')
+                    throw new TypeError('Tiled photos require a tile resolver factory');
+                checkGrid(copy.levels);
+                const full = copy.levels[copy.levels.length - 1];
+                if (copy.levels.some(l => Math.abs(l.height - full.height * l.size / full.size) >= 1))
+                    throw new RangeError('Photo levels must have the same aspect ratio');
+                copy.levels = copy.levels.map(l => ({ ...l }));
+            }
+            copy.options = { ...copy.options };
+        }
         map.set(scene.id, copy);
     }
     for (const scene of map.values())
@@ -31067,6 +31251,867 @@ function sceneMap(scenes) {
                 throw new Error('Unknown target: ' + marker.target);
         }
     return map;
+}
+
+const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+// The same source pixel stays under the pointer, unless an edge would enter
+// the viewport. A letterboxed axis keeps its authored alignment.
+function alignAxis(size, alignment, from, to, factor, initial) {
+    const next = size * factor;
+    if (next <= 1)
+        return initial;
+    const source = clamp((from - (1 - size) * alignment) / size, 0, 1);
+    return clamp((to - source * next) / (1 - next), 0, 1);
+}
+function zoomLimit(fit, width, height, viewportW, viewportH) {
+    const scale = fit === 'contain' ? Math.max : Math.min;
+    return Math.max(2, pano.pixelZoom * scale(width / viewportW, height / viewportH));
+}
+// Each plane occupies its own rectangle in the original, unprojected image.
+// All levels share one clip-space transform so their edges line up during zoom.
+class FlatView {
+    constructor(controls, options, layout) {
+        this.controls = controls;
+        this.options = options;
+        this.layout = layout;
+        this.width = 0;
+        this.height = 0;
+        this.limit = 1;
+        this.transform = new Vector4(1, 1, 0, 0);
+        this.initial = this.frame = framing(options);
+    }
+    mesh(u = 0, v = 0, r = 1, b = 1) {
+        const material = new ShaderMaterial({
+            uniforms: { frame: { value: this.transform }, map: { value: null } },
+            depthTest: false, depthWrite: false,
+            vertexShader: 'uniform vec4 frame; varying vec2 vUv; void main(){vUv=uv; gl_Position=vec4(position.xy*frame.xy+frame.zw,0.,1.);}',
+            fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main(){gl_FragColor=texture2D(map,vUv);}'
+        });
+        const mesh = new Mesh(new PlaneGeometry(2 * (r - u), 2 * (b - v)).translate(u + r - 1, 1 - v - b, 0), material);
+        mesh.frustumCulled = false;
+        return mesh;
+    }
+    snapshot() { return { ...this.frame, maxZoom: this.limit }; }
+    get rect() {
+        const { x, y, z, w } = this.transform;
+        return { w: x, h: y, left: (1 - x + z) / 2, top: (1 - y - w) / 2 };
+    }
+    resize(width = this.width, height = this.height, frame = this.frame) {
+        const previous = this.frame;
+        const previousLimit = this.limit;
+        this.width = width;
+        this.height = height;
+        const clientWidth = Math.max(1, this.controls.canvas.clientWidth);
+        const clientHeight = Math.max(1, this.controls.canvas.clientHeight);
+        if (!width || !height)
+            return;
+        this.limit = this.options.maxZoom ?? Math.max(this.initial.zoom, zoomLimit(frame.fit, width, height, clientWidth, clientHeight));
+        this.frame = { ...frame, zoom: Math.min(this.limit, frame.zoom) };
+        const { w, h, x, y } = fitFrame(this.frame, width / height, clientWidth / clientHeight);
+        this.transform.set(w, h, x, y);
+        this.layout?.();
+        if (this.limit !== previousLimit || this.frame.zoom !== previous.zoom ||
+            frame.fit !== previous.fit || frame.x !== previous.x || frame.y !== previous.y)
+            this.changed();
+    }
+    changed() {
+        if (this.controls.flat === this)
+            this.controls.canvas.dispatchEvent(new CustomEvent('framingChanged', { detail: this.snapshot() }));
+    }
+    stop() { this.wheelTarget = this.panTarget = undefined; }
+    reset() { this.set({ ...this.initial, zoom: 1 }); }
+    set(frame) {
+        this.stop();
+        this.resize(this.width, this.height, framing({ ...this.frame, ...frame }));
+    }
+    // Use viewport heights for both axes. A fling travels the same screen
+    // distance at any image resolution or zoom and uses the panorama decay.
+    bounds() {
+        const { clientWidth, clientHeight } = this.controls.canvas;
+        return { lng: Math.max(0, this.transform.x - 1) * clientWidth / Math.max(1, clientHeight),
+            lat: Math.max(0, this.transform.y - 1) };
+    }
+    position() {
+        const { lng, lat } = this.bounds();
+        return { lng: this.frame.x * lng, lat: this.frame.y * lat, fov: 1 };
+    }
+    panTo({ lng, lat }) {
+        const size = this.bounds();
+        const x = size.lng ? clamp(lng / size.lng, 0, 1) : this.frame.x;
+        const y = size.lat ? clamp(lat / size.lat, 0, 1) : this.frame.y;
+        if (x !== this.frame.x || y !== this.frame.y)
+            this.resize(this.width, this.height, { ...this.frame, x, y });
+    }
+    drag(from, to, smooth, gain) {
+        const start = this.panTarget ?? this.position();
+        const bounds = this.bounds();
+        const scale = gain / Math.max(1, this.controls.canvas.getBoundingClientRect().height);
+        const end = {
+            lng: clamp(start.lng + (from.x - to.x) * scale, 0, bounds.lng),
+            lat: clamp(start.lat + (from.y - to.y) * scale, 0, bounds.lat)
+        };
+        if (smooth)
+            this.panTarget = end;
+        else
+            this.panTo(end);
+    }
+    // Pinch around the moving midpoint in viewport coordinates.
+    gesture(from, to, factor) {
+        const rect = this.controls.canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height)
+            return;
+        const point = (p) => ({ x: (p.x - rect.left) / rect.width, y: (p.y - rect.top) / rect.height });
+        this.move(point(from), point(to), this.frame.zoom * factor);
+    }
+    move(from, to, requested) {
+        const zoom = clamp(requested, 1, this.limit);
+        const factor = zoom / this.frame.zoom;
+        const x = alignAxis(this.transform.x, this.frame.x, from.x, to.x, factor, this.initial.x);
+        const y = alignAxis(this.transform.y, this.frame.y, from.y, to.y, factor, this.initial.y);
+        this.resize(this.width, this.height, { ...this.frame, x, y, zoom });
+    }
+    wheel(event, factor) {
+        this.panTarget = undefined;
+        const rect = this.controls.canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height)
+            return;
+        const point = { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
+        const zoom = clamp((this.wheelTarget?.zoom ?? this.frame.zoom) * factor, 1, this.limit);
+        if (this.controls.tween)
+            this.wheelTarget = { point, zoom };
+        else
+            this.move(point, point, zoom);
+    }
+    tick(delta) {
+        if (this.controls.motion.moving && !this.controls.isInteracting) {
+            const next = this.controls.motion.advance(performance.now(), this.position(), this.bounds());
+            if (next)
+                this.panTo(next);
+            return;
+        }
+        const alpha = smoothing(delta);
+        if (this.panTarget) {
+            const current = this.position();
+            const bounds = this.bounds();
+            this.panTarget.lng = Math.min(bounds.lng, this.panTarget.lng);
+            this.panTarget.lat = Math.min(bounds.lat, this.panTarget.lat);
+            const lng = approach(current.lng, this.panTarget.lng, alpha, 1);
+            const lat = approach(current.lat, this.panTarget.lat, alpha, 1);
+            if (lng === this.panTarget.lng && lat === this.panTarget.lat)
+                this.panTarget = undefined;
+            this.panTo({ lng, lat });
+            return;
+        }
+        if (!this.wheelTarget)
+            return;
+        const { point, zoom } = this.wheelTarget;
+        const goal = Math.min(this.limit, zoom);
+        const span = 1 / this.frame.zoom;
+        const next = approach(span, 1 / goal, alpha, span);
+        if (next === 1 / goal)
+            this.stop();
+        this.move(point, point, this.wheelTarget ? 1 / next : goal);
+    }
+}
+
+function report(canvas, origin, playback, event, error) {
+    const detail = { ...origin, playback, event, error };
+    const type = event === 'blocked' ? 'mediaBlocked' : event === 'error' ? 'mediaError' :
+        event === 'ended' ? 'mediaEnded' : event === 'ready' ? 'mediaReady' : 'mediaChange';
+    canvas.dispatchEvent(new CustomEvent(type, { detail }));
+}
+// Shared clock for a video surface, an insert or an independent audio track.
+// Starting a request is separate from play so a deferred poster needs no decoder.
+class Transport {
+    constructor(element, source, options, notify, offset) {
+        this.element = element;
+        this.source = source;
+        this.notify = notify;
+        this.events = new AbortController();
+        this.requested = false;
+        element.crossOrigin = 'anonymous';
+        element.preload = 'auto';
+        element.loop = options.loop ?? false;
+        this.gain = options.volume ?? 1;
+        this.silent = options.muted ?? false;
+        this.pendingTime = offset;
+        this.applyLevel();
+        const { signal } = this.events;
+        element.addEventListener('loadedmetadata', () => {
+            if (this.pendingTime !== undefined)
+                this.seek(this.pendingTime);
+        }, { signal });
+        for (const name of ['loadedmetadata', 'durationchange', 'play', 'playing', 'waiting', 'pause', 'seeking',
+            'seeked', 'timeupdate', 'ended', 'error']) {
+            element.addEventListener(name, () => this.notify(name, element.error ?? undefined), { signal });
+        }
+    }
+    check() {
+        if (this.events.signal.aborted)
+            throw new Error('Playback has been disposed');
+    }
+    load() {
+        this.check();
+        if (!this.requested) {
+            this.requested = true;
+            this.element.src = this.source;
+        }
+    }
+    get paused() { return this.element.paused; }
+    get ended() { return this.element.ended; }
+    get duration() { return this.element.duration; }
+    get currentTime() { return this.pendingTime ?? this.element.currentTime; }
+    get volume() { return this.gain; }
+    get muted() { return this.silent; }
+    get loop() { return this.element.loop; }
+    route(output, disconnect) {
+        this.output = output;
+        this.disconnect = disconnect;
+        this.applyLevel();
+    }
+    applyLevel(seconds = 0) {
+        if (this.output)
+            return this.output(seconds);
+        this.element.muted = this.silent;
+        this.element.volume = this.gain;
+    }
+    setVolume(value) { this.changeLevel(value, 0); }
+    changeLevel(value, seconds) {
+        this.check();
+        this.gain = level(value);
+        this.applyLevel(seconds);
+        this.notify('volumechange');
+    }
+    setMuted(muted) {
+        this.check();
+        this.silent = !!muted;
+        this.applyLevel();
+        this.notify('volumechange');
+    }
+    setLoop(loop) {
+        this.check();
+        this.element.loop = loop;
+        this.notify('loopchange');
+    }
+    async play() {
+        this.load();
+        try {
+            await this.element.play();
+        }
+        catch (error) {
+            if (!this.events.signal.aborted && error.name !== 'AbortError' && !this.element.error)
+                this.notify(error.name === 'NotAllowedError' ? 'blocked' : 'error', error);
+            throw error;
+        }
+    }
+    pause() { this.check(); this.element.pause(); }
+    seek(seconds) {
+        time(seconds);
+        this.load();
+        if (!this.element.readyState)
+            this.pendingTime = seconds;
+        else {
+            this.pendingTime = undefined;
+            this.element.currentTime = Number.isFinite(this.duration) ? Math.min(seconds, this.duration) : seconds;
+        }
+    }
+    replay() {
+        this.check();
+        const media = this.element;
+        // After end-of-stream WebKit can abort play() or leave a seek to zero
+        // pending indefinitely. Reset the same decoder element at EOF, retaining
+        // its audio graph and controls. Keep play() inside the user gesture.
+        if (media.ended || (media.paused && media.duration > 0 && media.currentTime >= media.duration)) {
+            this.pendingTime = undefined;
+            media.load();
+        }
+        else
+            this.seek(0);
+        return this.play();
+    }
+    dispose() {
+        this.events.abort();
+        this.disconnect?.();
+        this.output = this.disconnect = undefined;
+        this.notify = () => { };
+        this.element.pause();
+        this.element.removeAttribute('src');
+        this.element.load();
+    }
+}
+
+// WebKit may report HAVE_ENOUGH_DATA at t=0 with no drawable WebM frame.
+// Probe one pixel once. Never overwrite an explicit seek or start playback.
+function needsFirstFrame(video) {
+    if (!video.paused || video.currentTime || video.seeking || !video.seekable.length ||
+        !Number.isFinite(video.duration) || video.duration < .02)
+        return false;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext('2d');
+    if (!ctx)
+        return false;
+    ctx.drawImage(video, 0, 0, 1, 1, 0, 0, 1, 1);
+    return !ctx.getImageData(0, 0, 1, 1).data[3];
+}
+// Three r143's VideoTexture keeps requesting frames after disposal.
+// Own the callback here, including on paused seeks and during rapid scene changes.
+class FrameTexture extends Texture {
+    constructor(video) {
+        super(video);
+        this.video = video;
+        this.isVideoTexture = true;
+        this.frame = () => {
+            this.needsUpdate = true;
+            this.callback = this.video.requestVideoFrameCallback?.(this.frame);
+        };
+        this.generateMipmaps = false;
+        this.minFilter = LinearFilter;
+        this.frame();
+    }
+    update() {
+        if (this.callback === undefined && this.video.readyState >= 2)
+            this.needsUpdate = true;
+    }
+    dispose() {
+        if (this.callback !== undefined)
+            this.video.cancelVideoFrameCallback(this.callback);
+        super.dispose();
+    }
+}
+class Visual {
+    constructor(type, source, options, show, notify) {
+        this.show = show;
+        this.playback = null;
+        this.listeners = new AbortController();
+        this.width = 0;
+        this.height = 0;
+        if (type !== 'image') {
+            const video = document.createElement('video');
+            video.playsInline = true;
+            this.playback = new Transport(video, source, options, notify);
+            const { signal } = this.listeners;
+            const present = () => {
+                this.cancelImage();
+                this.replace(new FrameTexture(video), video.videoWidth, video.videoHeight);
+            };
+            video.addEventListener('loadeddata', () => {
+                if (!video.videoWidth || !video.videoHeight) {
+                    notify('error', new Error('Expected a video stream'));
+                    return;
+                }
+                if (!needsFirstFrame(video))
+                    return present();
+                video.addEventListener('seeked', present, { signal, once: true });
+                video.currentTime = .01;
+            }, { signal, once: true });
+            video.addEventListener('seeked', () => {
+                if (this.texture)
+                    this.texture.needsUpdate = true;
+            }, { signal });
+            if (!options.defer)
+                this.playback.load();
+        }
+        if (type === 'image' || options.poster) {
+            const image = this.image = new Image();
+            image.crossOrigin = 'anonymous';
+            image.onload = () => {
+                const map = new Texture(image);
+                map.needsUpdate = true;
+                this.replace(map, image.naturalWidth, image.naturalHeight);
+            };
+            image.onerror = () => {
+                if (type === 'image' || options.defer)
+                    notify('error', new Error('Image could not load: ' + image.src));
+            };
+            image.src = type === 'image' ? source : options.poster;
+        }
+    }
+    replace(map, width, height) {
+        this.texture?.dispose();
+        this.texture = map;
+        this.width = width;
+        this.height = height;
+        this.show(map);
+    }
+    cancelImage() {
+        if (!this.image)
+            return;
+        this.image.onload = this.image.onerror = null;
+        if (!this.image.complete)
+            this.image.removeAttribute('src');
+        this.image = undefined;
+    }
+    dispose() {
+        this.listeners.abort();
+        this.cancelImage();
+        this.texture?.dispose();
+        this.playback?.dispose();
+    }
+}
+
+class MediaScene {
+    constructor(scene, controls, hooks) {
+        this.scene = scene;
+        this.controls = controls;
+        this.hooks = hooks;
+        this.committed = false;
+        this.disposed = false;
+        this.notify = (event, error) => {
+            if (this.disposed)
+                return;
+            if (event === 'error' && !this.committed) {
+                this.hooks.error(this.scene.source, true);
+                return;
+            }
+            if (this.committed)
+                report(this.controls.canvas, { role: 'scene', source: this.scene.source, sceneId: this.scene.id }, this.playback, event, error);
+        };
+        this.show = (texture) => {
+            const { material } = this.mesh;
+            if (material instanceof ShaderMaterial)
+                material.uniforms.map.value = texture;
+            else
+                material.map = texture;
+            this.flat?.resize(this.visual.width, this.visual.height);
+            if (!this.committed) {
+                this.committed = true;
+                this.hooks.ready();
+            }
+            else {
+                this.controls.canvas.dispatchEvent(new Event('viewChanged'));
+            }
+            if (this.disposed)
+                return;
+            this.notify('ready');
+            if (!this.disposed)
+                this.hooks.detail();
+        };
+        if (scene.type === 'video360')
+            this.mesh = sphereMesh(scene.options ?? {});
+        else {
+            this.flat = new FlatView(controls, scene.options ?? {});
+            this.mesh = this.flat.mesh();
+        }
+        this.visual = new Visual(scene.type, scene.source, scene.type !== 'image' ? scene.options ?? {} : {}, this.show, this.notify);
+    }
+    get playback() { return this.visual.playback; }
+    get() { return this.mesh; }
+    minFov() {
+        if (this.scene.type !== 'video360')
+            return 1;
+        return this.scene.options?.minFov ?? zoomFloor(this.controls.canvas, this.visual.width);
+    }
+    dispose() {
+        this.disposed = true;
+        this.visual.dispose();
+        this.mesh.removeFromParent();
+        this.mesh.geometry.dispose();
+        this.mesh.material.dispose();
+    }
+}
+
+class FlatTiles {
+    constructor(scene, controls, hooks) {
+        this.controls = controls;
+        this.update = () => {
+            const { w, h, left, top } = this.flat.rect;
+            const target = this.controls.canvas.width * w;
+            this.grid.update(target, ({ rect: [u, v, r, b] }) => left + r * w > 0 && left + u * w < 1 && top + b * h > 0 && top + v * h < 1);
+        };
+        const { levels } = scene;
+        const full = levels[levels.length - 1];
+        this.flat = new FlatView(controls, scene.options ?? {}, this.update);
+        this.grid = new TileGrid(levels, scene.source(), hooks, ({ rect, level }, map) => {
+            const mesh = this.flat.mesh(...rect);
+            mesh.material.uniforms.map.value = map;
+            mesh.renderOrder = level;
+            return mesh;
+        }, this.update);
+        try {
+            this.flat.resize(full.size, full.height);
+        }
+        catch (error) {
+            this.dispose();
+            throw error;
+        }
+    }
+    get() { return this.grid.group; }
+    minFov() { return 1; }
+    dispose() { this.grid.dispose(); }
+}
+
+function action(label, run) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.style.cssText = 'min-height:44px;padding:0 16px;cursor:pointer;touch-action:manipulation';
+    button.addEventListener('click', run);
+    return button;
+}
+class Insert {
+    constructor(viewer, spec) {
+        this.viewer = viewer;
+        this.spec = spec;
+        this.focus = document.activeElement;
+        this.listeners = new AbortController();
+        this.locked = false;
+        this.resume = false;
+        this.shown = false;
+        this.closed = false;
+        this.notify = (event, error) => {
+            if (this.closed)
+                return;
+            if (this.playback && ['play', 'pause', 'ended'].includes(event)) {
+                const { labels } = this.spec;
+                this.play.textContent = this.playback.paused ? labels?.play ?? 'Play' : labels?.pause ?? 'Pause';
+            }
+            report(this.viewer.canvas, { role: 'insert', source: this.spec.source, sceneId: this.sceneId }, this.playback, event, error);
+            if (!this.closed && event === 'error')
+                this.viewer.closeMedia();
+        };
+        this.present = (texture) => {
+            if (this.closed)
+                return;
+            const spec = this.spec;
+            if (spec.placement === 'world') {
+                if (!this.mesh) {
+                    this.mesh = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial());
+                    this.viewer.scene.add(this.mesh);
+                }
+                const w = 2 * Math.tan(spec.width * Math.PI / 360);
+                const h = spec.height ? 2 * Math.tan(spec.height * Math.PI / 360) : w * this.visual.height / this.visual.width;
+                // Keep even the corners inside the panorama sphere.
+                const radius = 50 / Math.hypot(1, w / 2, h / 2);
+                const { x, y, z } = latLngToPos(spec.lat, spec.lng);
+                this.mesh.position.set(x, y, z).setLength(radius);
+                this.mesh.lookAt(0, 0, 0);
+                this.mesh.scale.set(w * radius, h * radius, 1);
+                this.mesh.material.map = texture;
+                this.viewer.render();
+            }
+            else {
+                const element = texture.image;
+                this.root.querySelector('img,video')?.remove();
+                element.style.cssText = 'display:block;max-width:88vw;max-height:72vh;object-fit:contain;margin:0 auto 10px';
+                if (element instanceof HTMLImageElement)
+                    element.alt = spec.label;
+                else
+                    element.setAttribute('aria-label', spec.label);
+                this.root.prepend(element);
+            }
+            if (!this.shown) {
+                this.shown = true;
+                this.changed('ready');
+            }
+            this.notify('ready');
+        };
+        this.sceneId = viewer.getSceneId();
+        const modal = spec.placement === 'overlay';
+        this.root = document.createElement(modal ? 'dialog' : 'div');
+        this.root.className = 'avansel-insert avansel-insert-' + spec.placement;
+        this.root.setAttribute('aria-label', spec.label);
+        this.root.style.cssText = modal
+            ? 'padding:12px;border:0;max-width:92vw;background:#17191c;color:white;border-radius:12px'
+            : 'position:absolute;right:12px;bottom:12px;z-index:1';
+        const close = action(spec.labels?.close ?? 'Close', () => viewer.closeMedia());
+        this.play = action(spec.labels?.play ?? 'Play', () => {
+            if (this.playback.paused)
+                this.playback.play().catch(() => { }); // Reported through mediaBlocked/mediaError.
+            else
+                this.playback.pause();
+        });
+        if (spec.type === 'video')
+            this.root.append(this.play);
+        this.root.append(close);
+        this.visual = new Visual(spec.type, spec.source, spec.type === 'video' ? spec.options ?? {} : {}, this.present, this.notify);
+    }
+    get playback() { return this.visual.playback; }
+    open() {
+        const { viewer, root } = this;
+        viewer.container.append(root);
+        if (root instanceof HTMLDialogElement) {
+            this.view = viewer.getView();
+            this.locked = viewer.controls.locked;
+            viewer.controls.stopDrag();
+            viewer.controls.locked = true;
+            viewer.controls.gyro.recenter();
+            this.resume = !!viewer.media && !viewer.media.paused && !viewer.media.ended;
+            if (this.resume)
+                viewer.media.pause();
+            root.addEventListener('cancel', e => { e.preventDefault(); viewer.closeMedia(); });
+            root.showModal();
+        }
+        else {
+            root.setAttribute('role', 'group');
+            root.querySelector('button').focus({ preventScroll: true });
+            document.addEventListener('keydown', e => {
+                if (e.key === 'Escape' && viewer.container.contains(document.activeElement))
+                    viewer.closeMedia();
+            }, { signal: this.listeners.signal });
+        }
+        this.changed('opening');
+    }
+    changed(state) {
+        const { placement, source } = this.spec;
+        const detail = { sceneId: this.sceneId, placement, source, state };
+        this.viewer.canvas.dispatchEvent(new CustomEvent('insertChanged', { detail }));
+    }
+    dispose(restore) {
+        this.closed = true;
+        this.listeners.abort();
+        this.visual.dispose();
+        if (this.mesh) {
+            this.mesh.removeFromParent();
+            this.mesh.material.dispose();
+            this.mesh.geometry.dispose();
+        }
+        if (this.root instanceof HTMLDialogElement) {
+            this.viewer.controls.locked = this.locked;
+            this.root.close();
+        }
+        this.root.remove();
+        if (restore) {
+            if (this.focus instanceof HTMLElement && this.focus.isConnected)
+                this.focus.focus({ preventScroll: true });
+            if (this.view)
+                this.viewer.setView(this.view);
+            else
+                this.viewer.render();
+            if (this.resume)
+                this.viewer.media?.play().catch(() => { });
+        }
+        this.changed('closed');
+    }
+}
+
+function snapshot(spec) {
+    if (!spec || typeof spec.id !== 'string' || !spec.id.trim() || typeof spec.source !== 'string' ||
+        !spec.source.trim() || !['narration', 'music', 'ambience', 'effect'].includes(spec.kind))
+        throw new TypeError('Expected a track id, source and kind');
+    if (spec.scope !== undefined && !['scene', 'tour'].includes(spec.scope))
+        throw new TypeError('Invalid track scope');
+    if (spec.language !== undefined &&
+        (spec.kind !== 'narration' || typeof spec.language !== 'string' || !spec.language.trim()))
+        throw new TypeError('Only narration supports a language');
+    playbackOptions(spec);
+    if (spec.offset !== undefined)
+        time(spec.offset);
+    const d = spec.direction;
+    if (d !== undefined && (!d || ![d.lat, d.lng].every(Number.isFinite) || Math.abs(d.lat) > 90))
+        throw new RangeError('Invalid audio direction');
+    return { ...spec, direction: d && { ...d } };
+}
+function stereo(direction, heading) {
+    return Math.sin((direction.lng - heading) * Math.PI / 180) * Math.cos(direction.lat * Math.PI / 180);
+}
+function ramp(param, value, seconds, now) {
+    const current = param.value;
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(seconds ? current : value, now);
+    if (seconds)
+        param.linearRampToValueAtTime(value, now + seconds);
+}
+class Track extends Transport {
+    get id() { return this.spec.id; }
+    constructor(spec, mixer) {
+        super(new Audio(), spec.source, spec, (event, error) => mixer.changed(this, event, error), spec.offset);
+        this.spec = spec;
+        this.mixer = mixer;
+        this.speaking = false;
+    }
+    async play() {
+        this.check();
+        if (!this.mixer.unlocked || !this.mixer.selected(this)) {
+            const reason = this.mixer.unlocked ? 'Inactive narration language' : 'Call audio.unlock() from a user gesture';
+            const error = new DOMException(reason, 'NotAllowedError');
+            this.notify('blocked', error);
+            throw error;
+        }
+        return super.play();
+    }
+    fadeTo(volume, seconds) {
+        if (!this.mixer.unlocked)
+            throw new Error('Unlock audio before fading');
+        this.changeLevel(volume, time(seconds));
+    }
+}
+// Keep native video output. WebKit can decode WebM while handing only silence to
+// MediaElementAudioSourceNode. Master mute and gain cover both output paths.
+class Mixer {
+    constructor(canvas, sceneId, heading) {
+        this.canvas = canvas;
+        this.sceneId = sceneId;
+        this.heading = heading;
+        this.tracks = new Map();
+        this.inputs = new Map();
+        this.gain = 1;
+        this.silent = false;
+        this.locale = null;
+        this.duck = false;
+        this.reduction = .25;
+        this.fade = .2;
+        this.destroyed = false;
+        this.pan = () => {
+            for (const track of this.tracks.values()) {
+                const node = this.inputs.get(track)?.pan;
+                if (node)
+                    node.pan.setTargetAtTime(stereo(track.spec.direction, this.heading()), this.context.currentTime, .02);
+            }
+        };
+        canvas.addEventListener('viewChanged', this.pan);
+    }
+    get volume() { return this.gain; }
+    get muted() { return this.silent; }
+    get language() { return this.locale; }
+    get ducked() { return this.duck; }
+    get unlocked() { return !this.destroyed && this.context?.state === 'running' && !!this.master; }
+    async unlock() {
+        if (this.destroyed)
+            throw new Error('Viewer has been destroyed');
+        const ctx = this.context ?? (this.context = new AudioContext());
+        if (ctx.state !== 'running') {
+            // Browsers can leave resume pending indefinitely when user activation is missing.
+            let timer;
+            try {
+                await Promise.race([ctx.resume(), new Promise((_, reject) => {
+                        timer = setTimeout(() => reject(new DOMException('Audio needs a user gesture', 'NotAllowedError')), 2000);
+                    })]);
+            }
+            finally {
+                clearTimeout(timer);
+            }
+        }
+        if (this.destroyed || ctx.state !== 'running')
+            throw new Error('Audio is unavailable');
+        if (this.master)
+            return;
+        this.master = ctx.createGain();
+        this.background = ctx.createGain();
+        this.background.connect(this.master);
+        this.master.connect(ctx.destination);
+        for (const input of this.inputs.keys())
+            this.connect(input);
+        this.updateMaster();
+        this.pan();
+    }
+    connect(input) {
+        if (!(input instanceof Track))
+            return;
+        const ctx = this.context;
+        const spec = input.spec;
+        const source = ctx.createMediaElementSource(input.element);
+        const gain = ctx.createGain();
+        const pan = spec.direction ? ctx.createStereoPanner() : undefined;
+        if (pan)
+            source.connect(pan).connect(gain);
+        else
+            source.connect(gain);
+        gain.connect(spec.kind === 'music' || spec.kind === 'ambience' ? this.background : this.master);
+        this.inputs.set(input, { source, gain, pan });
+        this.apply(input, 0);
+    }
+    attach(input) {
+        this.inputs.set(input, null);
+        if (this.master)
+            this.connect(input);
+        input.route(seconds => this.apply(input, seconds), () => {
+            const nodes = this.inputs.get(input);
+            nodes?.source.disconnect();
+            nodes?.pan?.disconnect();
+            nodes?.gain.disconnect();
+            this.inputs.delete(input);
+        });
+    }
+    apply(input, seconds) {
+        const nodes = this.inputs.get(input);
+        input.element.muted = input.muted || this.muted;
+        input.element.volume = nodes ? 1 : input.volume * this.volume;
+        if (nodes)
+            ramp(nodes.gain.gain, input.volume, seconds, this.context.currentTime);
+    }
+    updateMaster() {
+        if (this.master)
+            this.master.gain.value = this.muted ? 0 : this.volume;
+        for (const [input, nodes] of this.inputs) {
+            input.element.muted = input.muted || this.muted;
+            if (!nodes)
+                input.element.volume = input.volume * this.volume;
+        }
+    }
+    setVolume(value) { this.gain = level(value); this.updateMaster(); }
+    setMuted(value) { this.silent = !!value; this.updateMaster(); }
+    addTrack(input) {
+        if (this.destroyed)
+            throw new Error('Viewer has been destroyed');
+        const spec = snapshot(input);
+        if (this.tracks.has(spec.id))
+            throw new Error('Duplicate audio track: ' + spec.id);
+        const track = new Track(spec, this);
+        this.tracks.set(track.id, track);
+        this.attach(track);
+        this.pan();
+        return track;
+    }
+    getTrack(id) { return this.tracks.get(id) ?? null; }
+    removeTrack(id) {
+        const track = this.tracks.get(id);
+        if (!track)
+            return;
+        this.tracks.delete(id);
+        track.dispose();
+        this.updateDucking();
+    }
+    selected(track) {
+        return !this.language || !track.spec.language || track.spec.language === this.language;
+    }
+    setLanguage(language) {
+        if (language !== null && (typeof language !== 'string' || !language.trim()))
+            throw new TypeError('Invalid language');
+        this.locale = language;
+        for (const track of this.tracks.values())
+            if (!this.selected(track))
+                track.pause();
+        this.updateDucking();
+    }
+    changed(track, event, error) {
+        if (track.spec.kind === 'narration') {
+            if (event === 'playing')
+                track.speaking = true;
+            else if (['pause', 'ended', 'error', 'waiting', 'blocked'].includes(event))
+                track.speaking = false;
+            this.updateDucking();
+        }
+        report(this.canvas, { role: 'track', id: track.id, sceneId: this.sceneId(), source: track.source }, track, event, error);
+    }
+    setDucking(value, seconds = .2) {
+        level(value);
+        this.fade = time(seconds);
+        this.reduction = value;
+        this.updateDucking(true);
+    }
+    updateDucking(force = false) {
+        const active = Array.from(this.tracks.values()).some(t => t.speaking && !t.paused && !t.muted && t.volume > 0 && this.selected(t));
+        if (this.duck === active && !force)
+            return;
+        this.duck = active;
+        if (this.background)
+            ramp(this.background.gain, active ? this.reduction : 1, this.fade, this.context.currentTime);
+    }
+    leaveScene() {
+        for (const track of this.tracks.values())
+            if (track.spec.scope !== 'tour')
+                this.removeTrack(track.id);
+    }
+    dispose() {
+        this.destroyed = true;
+        this.canvas.removeEventListener('viewChanged', this.pan);
+        for (const id of this.tracks.keys())
+            this.removeTrack(id);
+        this.master?.disconnect();
+        this.background?.disconnect();
+        this.context?.close().catch(() => { });
+    }
 }
 
 // A perspective camera scales distance from the optical center by zoom.
@@ -31221,6 +32266,7 @@ class Avansel {
         this.defaults = {};
         this.updateLimits = () => {
             if (this.pano) {
+                this.pano.flat?.resize();
                 const c = this.pano.coverage;
                 const minimum = this.pano.minFov();
                 // A narrow crop can fit entirely inside the normal zoom floor.
@@ -31236,6 +32282,7 @@ class Avansel {
         this.resizer = new Resizer(container, this.camera, this.renderer);
         this.loop = new Loop(this.camera, this.scene, this.renderer);
         this.controls = new Controls(this.camera, this.canvas, this.tweens);
+        this.audio = new Mixer(this.canvas, () => this.sceneId, () => this.controls.position().lng);
         this.loop.updatable.push(this.controls, this.tweens);
         this.overlay = new Overlay(this);
         this.transition = new SceneTransition(this.canvas, this.camera.get(), active => {
@@ -31268,19 +32315,26 @@ class Avansel {
                     this.tweens.cancel();
                     if (next !== this.pending)
                         return;
+                    this.dismissInsert(false);
+                    if (next !== this.pending)
+                        return;
                     this.overlay.clear();
                 }
                 const frame = this.pano && visit && !this.loop.suspended &&
                     !this.renderer.get().getContext().isContextLost() && capture(this.canvas, () => this.render(), visit.effect);
                 this.pano?.dispose();
+                this.audio.leaveScene();
                 this.controls.stopDrag();
                 this.pano = next;
+                this.controls.flat = next.flat;
                 this.pending = undefined;
                 this.scene.add(next.get());
                 this.updateLimits();
                 this.catalog = catalog;
                 this.controls.gyro.recenter();
                 this.sceneId = scene?.id ?? null;
+                if (this.media)
+                    this.audio.attach(this.media);
                 if (!scene && this.controls.fov < this.controls.fovMin) {
                     this.controls.setView({ fov: this.controls.fovMin });
                 }
@@ -31349,6 +32403,71 @@ class Avansel {
         return this.openScene(id, this.catalog, this.defaults, options);
     }
     getSceneId() { return this.sceneId; }
+    get media() { return this.pano instanceof MediaScene ? this.pano.playback : null; }
+    get insertMedia() { return this.insert?.playback ?? null; }
+    dismissInsert(restore) {
+        const old = this.insert;
+        this.insert = undefined;
+        old?.dispose(restore);
+    }
+    openMedia(insert) {
+        if (!this.pano || this.destroyed)
+            throw new Error('Media inserts require a loaded scene');
+        const spec = copyInsert(insert);
+        if (spec.placement === 'world' && this.pano.flat)
+            throw new Error('World placement requires a panorama');
+        this.transition.cancel();
+        this.closeMedia();
+        if (this.destroyed || this.insert)
+            return this;
+        if (spec.placement === 'overlay')
+            this.tweens.cancel(this.controls);
+        this.insert = new Insert(this, spec);
+        if (this.insertMedia)
+            this.audio.attach(this.insertMedia);
+        this.insert.open();
+        return this;
+    }
+    closeMedia() { this.dismissInsert(true); return this; }
+    getFraming() { return this.pano?.flat?.snapshot() ?? null; }
+    flatView() {
+        if (!this.pano?.flat)
+            throw new Error('Framing requires a flat scene');
+        return this.pano.flat;
+    }
+    setFraming(frame) {
+        const flat = this.flatView();
+        this.controls.stopDrag();
+        this.tweens.cancel(this.controls, 'framing');
+        flat.set(frame);
+        this.render();
+        return this;
+    }
+    resetFraming() {
+        const flat = this.flatView();
+        this.controls.stopDrag();
+        this.tweens.cancel(this.controls, 'framing');
+        flat.reset();
+        this.render();
+        return this;
+    }
+    animateFraming(frame, options) {
+        const flat = this.flatView();
+        const start = flat.snapshot();
+        const end = framing({ ...start, ...frame });
+        const { duration, delay, easing = 'easeInOutSine', onComplete, onCancel } = options;
+        this.controls.stopDrag();
+        return this.tweens.start(this.controls, 'framing', {
+            from: { x: start.x, y: start.y, zoom: start.zoom },
+            to: { x: end.x, y: end.y, zoom: Math.min(end.zoom, start.maxZoom) },
+            duration, delay, easing, onComplete, onCancel,
+            update: ({ x, y, zoom }) => {
+                flat.set({ x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)), zoom: Math.max(1, zoom) });
+                if (!duration && !delay)
+                    this.render();
+            }
+        });
+    }
     openScene(id, catalog, defaults, options) {
         const scene = catalog.get(id);
         if (!scene)
@@ -31366,11 +32485,19 @@ class Avansel {
             if (point.visible)
                 effect.center = { x: (point.x - rect.left) / rect.width, y: (point.y - rect.top) / rect.height };
         }
-        return this.load(hooks => scene.type === 'sphere'
-            ? new Sphere(scene.source, this.controls, hooks, scene.options ?? {})
-            : this.tiled(scene.levels, scene.source, hooks, scene.options), scene, catalog, { defaults, arrival, effect });
+        return this.load(hooks => {
+            if (scene.type === 'sphere')
+                return new Sphere(scene.source, this.controls, hooks, scene.options ?? {});
+            if (scene.type === 'multires')
+                return this.tiled(scene.levels, scene.source, hooks, scene.options);
+            if (scene.type === 'image' && 'levels' in scene)
+                return new FlatTiles(scene, this.controls, hooks);
+            return new MediaScene(scene, this.controls, hooks);
+        }, scene, catalog, { defaults, arrival, effect });
     }
     addHotspot(marker) {
+        if (this.pano?.flat)
+            throw new Error('Hotspots require a panorama');
         if (marker.target && !this.catalog.has(marker.target))
             throw new Error('Unknown target: ' + marker.target);
         this.overlay.add(marker);
@@ -31384,6 +32511,8 @@ class Avansel {
     }
     removeHotspot(id) { this.overlay.remove(id); return this; }
     addPolygon(area) {
+        if (this.pano?.flat)
+            throw new Error('Polygons require a panorama');
         if (area.target && !this.catalog.has(area.target))
             throw new Error('Unknown target: ' + area.target);
         this.overlay.addPolygon(area);
@@ -31462,7 +32591,7 @@ class Avansel {
     pauseAutoRotate() { this.controls.auto.pause(); return this; }
     resumeAutoRotate() { this.controls.auto.resume(); return this; }
     getAutoRotate() {
-        return this.controls.auto.status(this.loop.suspended || this.controls.gyro.active || this.transition.active);
+        return this.controls.auto.status(this.loop.suspended || this.controls.locked || !!this.controls.flat || this.controls.gyro.active || this.transition.active);
     }
     enableGyroscope(options) {
         return this.controls.gyro.enable(options);
@@ -31498,6 +32627,7 @@ class Avansel {
         this.destroyed = true;
         this.lastRequest = undefined;
         this.stop();
+        this.dismissInsert(false);
         this.canvas.removeEventListener('viewChanged', this.updateLimits);
         this.transition.destroy();
         this.resizer.destroy();
@@ -31506,6 +32636,7 @@ class Avansel {
         this.catalog.clear();
         this.pending?.dispose();
         this.pano?.dispose();
+        this.audio.dispose();
         this.pending = this.pano = undefined;
         this.renderer.get().dispose();
         this.canvas.remove();

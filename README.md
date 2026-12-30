@@ -1,10 +1,14 @@
 # Avansel Viewer
 
-A JavaScript viewer for 360° photographs and virtual tours. Start with an equirectangular JPEG, add clickable points and regions, or load large panoramas as tiled cube faces. Built with Three.js and distributed as an ES module with TypeScript declarations.
+A JavaScript viewer for interactive photos, video, 360° panoramas and virtual tours. Start with an equirectangular JPEG, add clickable points and regions, or load large panoramas as tiled cube faces. Built with Three.js and distributed as an ES module with TypeScript declarations.
 
 [Live viewer](https://avansel.github.io/) · [Documentation](https://avansel.github.io/documentation/) · [Examples](https://avansel.github.io/examples/) · [Releases](https://github.com/avansel/viewer/releases)
 
 [API reference](https://avansel.github.io/api/) · [Gyroscope](https://avansel.github.io/examples/gyroscope/) · [Navigation and transitions](https://avansel.github.io/examples/navigation/) · [Auto-rotate](https://avansel.github.io/examples/auto-rotate/) · [Tween animations](https://avansel.github.io/examples/tweens/)
+
+## Multimedia in 0.12.0
+
+[Read the media guide](https://avansel.github.io/documentation/#media). Add [photos](https://avansel.github.io/examples/photo/), [tiled images](https://avansel.github.io/examples/large-photo/), [video](https://avansel.github.io/examples/video/) and [360° video](https://avansel.github.io/examples/video360/) to the same scene catalog. Try [media inserts](https://avansel.github.io/examples/media-inserts/) and [audio mixing](https://avansel.github.io/examples/audio/). Playback starts on a user action. The host controls navigation.
 
 ## Walk through Poznań
 
@@ -16,10 +20,10 @@ For Studio instructions without JavaScript, see [English](https://avansel.com/en
 
 ## Quick start
 
-Install the [0.11.0 release](https://github.com/avansel/viewer/releases/tag/v0.11.0) from GitHub.
+Install the [0.12.0 release](https://github.com/avansel/viewer/releases/tag/v0.12.0) from GitHub.
 
 ```sh
-npm install https://github.com/avansel/viewer/releases/download/v0.11.0/avansel-0.11.0.tgz
+npm install https://github.com/avansel/viewer/releases/download/v0.12.0/avansel-0.12.0.tgz
 ```
 
 Give the container a height. The viewer resizes with its container.

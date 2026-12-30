@@ -21,22 +21,30 @@ export function sphereOptions(options: SphereOptions = {}): SphereOptions {
   return {...options,...validated}
 }
 
+export function sphereMesh(options: SphereOptions) {
+  const geometry = options.coverage ? patch(options.coverage,pano.tileBase) :
+    new SphereGeometry(pano.tileBase, 64, 64).scale(-1,1,1)
+  const mesh = new Mesh(geometry, new MeshBasicMaterial())
+  mesh.rotation.y = ((options.align === 'center' ? 90 : 0) + (options.yawOffset ?? 0)) * Math.PI / 180
+  return mesh
+}
+
+export function zoomFloor(canvas: HTMLCanvasElement, pixels: number, hfov = 360) {
+  return Math.min(70, Math.max(1,canvas.clientWidth) * hfov / (pixels * pano.pixelZoom))
+}
+
 export default class Sphere {
   readonly coverage?: SphereOptions['coverage']
   private readonly minimum?: number
   private image = new Image()
-  private instance: Mesh<SphereGeometry, MeshBasicMaterial>
+  private instance: ReturnType<typeof sphereMesh>
 
   constructor(source: string, private controls: Controls, hooks: LoadHooks, options: SphereOptions) {
     this.coverage = options.coverage
-    const geometry = this.coverage ? patch(this.coverage,pano.tileBase) :
-      new SphereGeometry(pano.tileBase, 64, 64)
-    if (!this.coverage) geometry.scale(-1,1,1)
     const map = new Texture()
-    this.instance = new Mesh(geometry, new MeshBasicMaterial({ map }))
-    const offset = options.yawOffset ?? 0
+    this.instance = sphereMesh(options)
+    this.instance.material.map = map
     this.minimum = options.minFov
-    this.instance.rotation.y = ((options.align === 'center' ? 90 : 0) + offset) * Math.PI / 180
     this.image.crossOrigin = 'anonymous'
     this.image.onload = () => {
       map.image = this.image
@@ -50,8 +58,7 @@ export default class Sphere {
 
   minFov() {
     if (this.minimum !== undefined) return this.minimum
-    const width = Math.max(1, this.controls.canvas.clientWidth)
-    return Math.min(70, width * (this.coverage?.hfov ?? 360) / (this.image.naturalWidth * pano.pixelZoom))
+    return zoomFloor(this.controls.canvas, this.image.naturalWidth, this.coverage?.hfov)
   }
 
   get() { return this.instance }

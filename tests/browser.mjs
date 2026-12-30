@@ -6,6 +6,7 @@ import { chromium, firefox, webkit } from 'playwright'
 import { autoRotate } from './auto-rotate.mjs'
 import { navigation } from './navigation.mjs'
 import { animations } from './animation.mjs'
+import { testMedia } from './media.mjs'
 
 const channel = process.env.AVANSEL_BROWSER
 const engines = channel === 'chrome' || channel === 'msedge' ? [chromium] : [chromium, firefox, webkit]
@@ -366,6 +367,7 @@ for (const engine of engines) {
     }
     assert.equal(await touch.evaluate(()=>{v.destroy();return taps}),4)
     assert.deepEqual(errors,[])
+    await testMedia(browser)
     console.log(engine.name(),'passed',memory)
   } finally {await browser.close()}
 }

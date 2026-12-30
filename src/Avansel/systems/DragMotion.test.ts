@@ -3,6 +3,18 @@ import { DragMotion, trackPoint } from './DragMotion'
 import { screenToView, viewToScreen } from '../components/projection'
 import Camera from '../components/Camera'
 
+it('keeps momentum along a photo edge and stops at its corner without wrapping', () => {
+  const motion = new DragMotion()
+  const limits = {lng:3,lat:110}
+  motion.launch({lng:1,lat:1},1,0)
+  const next = motion.advance(50,{lng:2.99,lat:109.92,fov:1},limits)
+  expect(next.lng).toBe(3)
+  expect(next.lat).toBeGreaterThan(109.92)
+  expect(motion.moving).toBe(true)
+  expect(motion.advance(250,next,limits)).toEqual({...limits,fov:1})
+  expect(motion.moving).toBe(false)
+})
+
 it('anchors a grabbed point while crossing the seam, also for off-center drags', () => {
   const rect = { left: 64, top: 45, width: 1200, height: 630 }
   const cam = new Camera({ clientWidth: 1200, clientHeight: 630 } as Element)
