@@ -101,9 +101,14 @@ export async function testGuide(browser) {
     await page.evaluate(()=>v.timeline.play())
     await until(()=>v.timeline.currentTime>.1)
     await page.evaluate(()=>{v.timeline.camera.returnToGuide();window.old=v.timeline.camera;return waitScene('plain')})
+    await until(()=>!v.controls.transitioning)
+    const arrival=await page.evaluate(()=>v.getView())
+    // Wrapping a fractional longitude can leave a few ulps of round-off.
+    assert.ok(Math.abs(arrival.lng-90)<1e-9,JSON.stringify(arrival))
     await page.evaluate(()=>old.returnToGuide())
     await page.waitForTimeout(280)
-    await check(()=>!v.timeline && v.getView().lng===90 && !v.controls.guide)
+    await check(()=>v.timeline===null && !v.controls.guide)
+    assert.deepEqual(await page.evaluate(()=>v.getView()),arrival)
   })
   console.log('Guided camera, return, manual and reduced motion checks passed')
 }
