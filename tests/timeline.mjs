@@ -31,6 +31,15 @@ export async function testTimeline(browser) {
       window.ends = []
       window.changes = []
       window.failures = []
+      window.trace = []
+      v.canvas.addEventListener('mediaChange',({detail:d})=>{
+        if (d.role!=='track' || d.event==='timeupdate') return
+        const el=v.audio.getTrack(d.id)?.element
+        if (!el) return
+        const buffered=Array.from({length:el.buffered.length},(_,i)=>[el.buffered.start(i),el.buffered.end(i)])
+        trace.push([v.timeline?.currentTime,d.id,d.event,el.currentTime,el.paused,el.readyState,buffered])
+        if (trace.length>24) trace.shift()
+      })
       for (const name of ['timelineError','timelineChange','timelineCues','timelineEnded','panoError']) {
         v.canvas.addEventListener(name,e=>{
           const d = e.detail
@@ -173,6 +182,7 @@ export async function testTimeline(browser) {
     assert.deepEqual(errors,[])
     console.log('Timeline clock, hold, edits, cue restoration, stall, navigation and missing sources passed')
   } catch (error) {
+    console.error('Recent audio events',await page.evaluate(()=>JSON.stringify(window.trace)))
     console.error(errors,await page.evaluate(()=>({
       state:[window.v?.timeline?.state,window.v?.timeline?.currentTime],
       sources:[window.v?.media,window.v?.audio.getTrack('voice'),window.v?.audio.getTrack('bed'),window.v?.insertMedia].map(p=>

@@ -32707,6 +32707,16 @@ class Channel {
         // WebKit with GStreamer can keep reporting HAVE_CURRENT_DATA while the
         // native decoder plays. Trust actual progress between samples, never a
         // pending seek. Freeze again if the playhead stops or waiting fires.
+        // The Web Audio graph can also have decoded the entire remaining
+        // soundtrack while the media element is still at HAVE_CURRENT_DATA.
+        // At this point there is no missing range for the network to supply.
+        if (el.tagName === 'AUDIO' && Number.isFinite(el.duration)) {
+            const ranges = el.buffered;
+            for (let i = 0; i < ranges.length; i++) {
+                if (ranges.start(i) <= el.currentTime && ranges.end(i) >= el.duration - .001)
+                    return false;
+            }
+        }
         if (el.paused)
             return true;
         const now = performance.now();

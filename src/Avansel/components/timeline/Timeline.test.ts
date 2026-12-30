@@ -187,6 +187,29 @@ it('follows a progressing decoder at HAVE_CURRENT_DATA and freezes on a real sta
   scene.dispose()
 })
 
+it('uses fully buffered audio at HAVE_CURRENT_DATA but never skips a gap or an active seek',async()=>{
+  const {scene,el,step}=setup()
+  let from=.2, to=4
+  Object.assign(el,{tagName:'AUDIO',readyState:2,buffered:{length:1,start:()=>from,end:()=>to}})
+  await scene.play()
+  step(20)
+  expect(scene.state).toBe('buffering')
+  from=0
+  to=1
+  step(20)
+  expect(scene.state).toBe('buffering')
+  to=4
+  el.seeking=true
+  step(20)
+  expect(scene.state).toBe('buffering')
+  el.seeking=false
+  step(20)
+  expect(scene.state).toBe('playing')
+  step(20)
+  expect(scene.currentTime).toBeCloseTo(.02)
+  scene.dispose()
+})
+
 it('starts a delayed track without a metadata seek for frame jitter but honors explicit cuts',()=>{
   const {scene,el,media}=setup()
   scene.dispose()
