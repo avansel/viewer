@@ -18,6 +18,7 @@ export class Transport implements Playback {
   private readonly events = new AbortController()
   private pendingTime?: number
   private requested = false
+  private cancelRewind?: () => void
   private gain: number
   private silent: boolean
   private output?: (seconds: number) => void
@@ -97,6 +98,7 @@ export class Transport implements Playback {
   }
 
   async play() {
+    this.cancelRewind?.()
     this.load()
     try {
       await this.element.play()
@@ -107,10 +109,11 @@ export class Transport implements Playback {
     }
   }
 
-  pause() { this.check(); this.element.pause() }
+  pause() { this.check(); this.cancelRewind?.(); this.element.pause() }
 
   seek(seconds: number) {
     time(seconds)
+    this.cancelRewind?.()
     this.load()
     if (!this.element.readyState) this.pendingTime = seconds
     else {
@@ -119,9 +122,35 @@ export class Transport implements Playback {
     }
   }
 
-  replay() { this.seek(0); return this.play() }
+  async replay() {
+    const media = this.element
+    const atEnd = media.ended || (media.duration > 0 && media.currentTime >= media.duration)
+    this.seek(0)
+    // WebKit can still deliver the end-of-stream pause while rewinding, aborting
+    // an immediate play(). Keep initial playback synchronous with the gesture.
+    if (atEnd && media.seeking) {
+      const wait = new AbortController()
+      const {signal} = wait
+      try {
+        await new Promise<void>((resolve,reject) => {
+          this.cancelRewind = () => {
+            wait.abort()
+            reject(new DOMException('Replay cancelled','AbortError'))
+          }
+          media.addEventListener('seeked',()=>resolve(),{signal})
+          media.addEventListener('error',()=>reject(media.error),{signal})
+        })
+        if (signal.aborted) throw new DOMException('Replay cancelled','AbortError')
+      } finally {
+        if (!signal.aborted) this.cancelRewind = undefined
+        wait.abort()
+      }
+    }
+    return this.play()
+  }
 
   dispose() {
+    this.cancelRewind?.()
     this.events.abort()
     this.disconnect?.()
     this.output = this.disconnect = undefined
