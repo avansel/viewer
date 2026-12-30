@@ -136,10 +136,13 @@ export async function testTimeline(browser) {
     await until(()=>v.timeline.state==='buffering' && v.media.paused)
     await page.evaluate(()=>{v.timeline.pause();v.timeline.seek(.55)})
     release()
-    await until(()=>v.audio.getTrack('voice').element.readyState>=3)
+    await until(()=>{
+      const el=v.audio.getTrack('voice').element
+      return el.readyState>=2 && !el.seeking && Math.abs(el.currentTime-.55)<.04
+    })
     await check(()=>v.timeline.paused && v.media.paused && v.audio.getTrack('voice').paused && v.timeline.currentTime===.55)
     await start()
-    await until(()=>v.timeline.currentTime>.7)
+    await until(()=>v.timeline.currentTime>.7 && v.audio.getTrack('voice').element.currentTime>.6)
     await page.evaluate(()=>{v.goToScene('bad')})
     await until(()=>log.some(e=>e[0]==='panoError' && e[1]==='bad'))
     await check(()=>v.timeline.sceneId==='wait' && !v.timeline.paused)
@@ -154,7 +157,9 @@ export async function testTimeline(browser) {
     await until(()=>v.timeline.state==='playing')
     await page.evaluate(()=>{v.timeline.seek(3.25)})
     await until(()=>v.timeline.ended && !v.audio.getTrack('bed').paused &&
-      !v.audio.getTrack('bed').element.seeking && v.audio.getTrack('bed').element.readyState>=3)
+      !v.audio.getTrack('bed').element.seeking && v.audio.getTrack('bed').element.readyState>=2)
+    const tailStart=await page.evaluate(()=>v.audio.getTrack('bed').element.currentTime)
+    await page.waitForFunction(time=>Math.abs(v.audio.getTrack('bed').element.currentTime-time)>.05,tailStart)
     await check(()=>ends.join(',')==='guided,missing,tail')
     await page.evaluate(()=>{v.goToScene('plain')})
     await until(()=>v.getSceneId()==='plain')
@@ -170,8 +175,8 @@ export async function testTimeline(browser) {
   } catch (error) {
     console.error(errors,await page.evaluate(()=>({
       state:[window.v?.timeline?.state,window.v?.timeline?.currentTime],
-      sources:[window.v?.media,window.v?.audio.getTrack('voice'),window.v?.insertMedia].map(p=>
-        p && [p.currentTime,p.duration,p.paused,p.element.seeking,p.element.readyState]),
+      sources:[window.v?.media,window.v?.audio.getTrack('voice'),window.v?.audio.getTrack('bed'),window.v?.insertMedia].map(p=>
+        p && [p.currentTime,p.element.currentTime,p.duration,p.paused,p.element.seeking,p.element.readyState]),
       log:window.log?.slice(-10)
     })))
     throw error

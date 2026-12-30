@@ -159,6 +159,46 @@ it('positions delayed ambience when skipping directly to the end, respecting a p
   clock.dispose()
 })
 
+it('follows a progressing decoder at HAVE_CURRENT_DATA and freezes on a real stall',async()=>{
+  const {scene,el,step}=setup()
+  el.readyState=2
+  await scene.play()
+  step(300)
+  expect(scene.state).toBe('buffering')
+  el.currentTime=.02
+  step(20)
+  expect(scene.state).toBe('playing')
+  el.currentTime=.04
+  step(20)
+  expect(scene.currentTime).toBeCloseTo(.02)
+  step(300)
+  expect(scene.state).toBe('buffering')
+  expect(scene.currentTime).toBeCloseTo(.02)
+  el.currentTime=.06
+  step(20)
+  expect(scene.state).toBe('playing')
+  el.dispatchEvent(new Event('waiting'))
+  step(5)
+  expect(scene.state).toBe('buffering')
+  scene.seek(.7)
+  step(50)
+  expect(scene.state).toBe('buffering')
+  expect(scene.currentTime).toBeCloseTo(.7)
+  scene.dispose()
+})
+
+it('starts a delayed track without a metadata seek for frame jitter but honors explicit cuts',()=>{
+  const {scene,el,media}=setup()
+  scene.dispose()
+  el.readyState=0
+  const channel=new Channel(media,{start:.65},vi.fn())
+  channel.align(.659,true,false,false)
+  expect(media.currentTime).toBe(0)
+  channel.align(.659,false,true,false)
+  expect(media.currentTime).toBeCloseTo(.009)
+  channel.dispose()
+})
+
 it('runs on visible time, handles pause during buffering, and never skips on return',async()=>{
   const {scene,el,step,background} = setup()
   await scene.play()

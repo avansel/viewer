@@ -32653,6 +32653,8 @@ class Channel {
         this.active = false;
         this.initialized = false;
         this.correctAfter = 0;
+        this.sampleTime = NaN;
+        this.movingUntil = 0;
         const el = player.element;
         this.loop = player.loop;
         // A continuing ambience track owns the end boundary as well.
@@ -32670,8 +32672,12 @@ class Channel {
             this.pendingLoopTime = undefined;
             player.seek(offset);
         }, { signal });
-        el.addEventListener('waiting', () => { if (!el.paused)
-            this.waiting = true; }, { signal });
+        el.addEventListener('waiting', () => {
+            if (!el.paused)
+                this.waiting = true;
+            this.resetProgress();
+        }, { signal });
+        el.addEventListener('seeking', () => this.resetProgress(), { signal });
         for (const name of ['canplay', 'playing', 'seeked', 'ended']) {
             el.addEventListener(name, () => { this.waiting = false; }, { signal });
         }
@@ -32684,10 +32690,33 @@ class Channel {
         this.pause();
         this.report(error);
     }
+    resetProgress() {
+        this.sampleTime = NaN;
+        this.movingUntil = 0;
+    }
     get loading() {
         const el = this.player.element;
-        return this.active && !this.failed && !el.ended &&
-            (this.waiting || el.seeking || el.readyState < 3);
+        if (!this.active || this.failed || el.ended)
+            return false;
+        if (el.seeking || el.readyState < 2) {
+            this.resetProgress();
+            return true;
+        }
+        if (!this.waiting && el.readyState >= 3) {
+            this.resetProgress();
+            return false;
+        }
+        // WebKit with GStreamer can keep reporting HAVE_CURRENT_DATA while the
+        // native decoder plays. Trust actual progress between samples, never a
+        // pending seek. Freeze again if the playhead stops or waiting fires.
+        if (el.paused)
+            return true;
+        const now = performance.now();
+        const current = el.currentTime;
+        if (current > this.sampleTime)
+            this.movingUntil = now + 120;
+        this.sampleTime = current;
+        return now >= this.movingUntil;
     }
     // Write the playhead only on entry, a discontinuity or a significant clock
     // difference. Seeking on every frame prevents native decoders from progressing.
@@ -32718,14 +32747,19 @@ class Channel {
         // WebKit can report a stationary playhead for several frames after
         // play/seek. Correcting that transient lag restarts the decoder, which in
         // turn pauses every sibling. Explicit timeline edits still take effect now.
-        const correct = active && !this.waiting && !el.seeking && drift > .12 && performance.now() >= this.correctAfter;
+        const correct = active && drift > .12 && performance.now() >= this.correctAfter && !this.loading;
         const adjust = !this.initialized || seek || changed || correct;
         this.initialized = true;
-        if (adjust && diff > .002) {
+        // A delayed track normally enters a few milliseconds after its start.
+        // Don't queue a seek during metadata loading for this sub-frame offset.
+        const startingNearZero = !visual && !seek && changed && !this.range.in &&
+            !el.readyState && offset < .05;
+        if (adjust && diff > .002 && !startingNearZero) {
             // WebKit may need a fresh decoder when seeking back from natural EOF.
             if (el.ended && offset < p.duration - .01)
                 el.load();
             this.correctAfter = performance.now() + decoderStartupMs;
+            this.resetProgress();
             p.seek(offset);
         }
         else if (active && run)
@@ -32763,6 +32797,7 @@ class Channel {
     }
     pause() {
         ++this.generation;
+        this.resetProgress();
         this.starting = this.waiting = false;
         if (!this.player.paused)
             this.player.pause();
