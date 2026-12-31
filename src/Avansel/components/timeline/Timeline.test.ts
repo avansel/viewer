@@ -125,6 +125,36 @@ it('lets a starting decoder settle before correcting drift without delaying expl
   scene.dispose()
 })
 
+it('keeps a two-second narration active over the held video after seeking until its natural end',async()=>{
+  const {scene,viewer,el,stopMotion}=setup()
+  scene.dispose()
+  el.duration=2.008
+  const sound=Object.assign(new EventTarget(),{
+    currentTime:0,duration:2,readyState:4,paused:true,ended:false,seeking:false,
+    play:async()=>{sound.paused=false},pause:()=>{sound.paused=true}
+  })
+  const voice=new Transport(sound as unknown as HTMLMediaElement,'voice.wav',{},()=>{})
+  const host={...viewer,audio:{
+    unlocked:true,addTrack:()=>voice,getTrack:()=>voice,selected:()=>true,removeTrack:()=>{}
+  }} as unknown as Avansel
+  const clock=new Timeline(host,'walk',copyTimeline({duration:2.95,tracks:[
+    {id:'voice',source:'voice.wav',kind:'narration',start:.65}
+  ]},'video360'),stopMotion)
+  clock.activate()
+  clock.seek(1.5)
+  expect(sound.currentTime).toBeCloseTo(.85)
+  await clock.resume()
+  clock.tick(0)
+  clock.tick(700)
+  expect(clock.currentTime).toBeCloseTo(2.2)
+  expect(el.paused).toBe(true)
+  expect(sound.paused).toBe(false)
+  clock.tick(1151)
+  expect(sound.paused).toBe(true)
+  expect(clock.ended).toBe(false)
+  clock.dispose()
+})
+
 it('positions delayed ambience when skipping directly to the end, respecting a paused seek',async()=>{
   const {scene,viewer,media,el,stopMotion,background} = setup()
   scene.dispose()
