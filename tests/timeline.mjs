@@ -10,11 +10,10 @@ export async function testTimeline(browser) {
     await gate
     res.sendFile('examples/tone.wav',{root:process.cwd()})
   })
-  // Linux WebKit can report EOF immediately after seeking near the end of
-  // the 8 kHz tone through Web Audio. Keep the same two seconds at 48 kHz
-  // for the narration. Background and delayed tracks still exercise 8 kHz.
-  // ffmpeg -i examples/tone.wav -ar 48000 -ac 1 -c:a pcm_s16le -bitexact tests/fixtures/tone-48k.wav
-  app.get('/voice.wav',(_,res)=>res.sendFile('tests/fixtures/tone-48k.wav',{root:process.cwd()}))
+  // Leave decoder read-ahead past the 2 s cut. Linux WebKit can report
+  // native EOF during a seek while the Web Audio graph is still playing.
+  // ffmpeg -stream_loop 1 -i examples/tone.wav -c:a copy -bitexact tests/fixtures/tone-4s.wav
+  app.get('/voice.wav',(_,res)=>res.sendFile('tests/fixtures/tone-4s.wav',{root:process.cwd()}))
   app.use('/examples',express.static('examples'))
   app.use('/build',express.static('build'))
   app.get('/',(_,res)=>res.send('<div style="width:480px;height:360px"></div><button>Start</button>'))
@@ -58,7 +57,7 @@ export async function testTimeline(browser) {
       window.clip = '/examples/chart.webm'
       window.still = chart('Photo',512,256)
       const water = {id:'bed',source:'/examples/tone.wav',kind:'ambience',loop:true,continueAfterEnd:true,volume:.05}
-      const voice = {id:'voice',source:'/voice.wav',kind:'narration',volume:.12,start:.65}
+      const voice = {id:'voice',source:'/voice.wav',kind:'narration',volume:.12,start:.65,out:2}
       const image = {type:'image',placement:'overlay',label:'Detail',source:still}
       const inset = {type:'video',placement:'world',label:'Screen',source:clip,lng:90,lat:0,width:25,options:{muted:true}}
       const options = {muted:true,minFov:20}
@@ -87,7 +86,7 @@ export async function testTimeline(browser) {
     await start()
     await until(()=>v.timeline.currentTime>1.05 && !v.audio.getTrack('voice').paused)
     await page.evaluate(()=>v.timeline.pause())
-    await check(()=>Math.abs(v.audio.getTrack('voice').duration-2)<.01)
+    await check(()=>Math.abs(v.audio.getTrack('voice').duration-4)<.01)
     await check(()=>Math.abs(v.media.currentTime-v.timeline.currentTime)<.17 &&
       Math.abs(v.audio.getTrack('voice').currentTime+.65-v.timeline.currentTime)<.17)
     await check(()=>changes.join('/')==='before/before,detail/after')
@@ -104,6 +103,7 @@ export async function testTimeline(browser) {
     await until(()=>v.timeline.currentTime>2.15 && v.timeline.state==='playing' &&
       v.media.paused && v.media.currentTime>1.94 && !v.audio.getTrack('voice').paused)
     await page.evaluate(()=>{window.move=v.animateView({lng:175},{duration:5})})
+    await until(()=>v.timeline.currentTime>=2.65 && v.audio.getTrack('voice').paused)
     await until(()=>v.timeline.ended)
     await check(()=>ends.length===1 && move.state==='cancelled' && v.timeline.currentTime===2.95 &&
       !v.audio.getTrack('bed').paused && v.audio.getTrack('voice').paused)
