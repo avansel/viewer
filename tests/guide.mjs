@@ -124,7 +124,7 @@ export async function testText(browser) {
       ],cues:[cue,{...cue,id:'ru',language:'ru',text:'Склон'},
         {id:'overlap',type:'caption',start:1,end:2,text:'Second line',language:'en'},
         {id:'top',type:'title',start:0,end:2,text:'Lookout'},
-        {id:'label',type:'label',start:.1,end:3,lng:90,lat:0,text:'Lake'}]}
+        {id:'label',type:'label',start:.1,end:3,lng:90,lat:0,text:'Aleje Marcinkowskiego'}]}
       v.setScenes([{id:'a',type:'sphere',source:p,timeline},{id:'b',type:'sphere',source:p}])
       window.q=selector=>document.querySelector('.avansel-'+selector)
     })
@@ -132,6 +132,27 @@ export async function testText(browser) {
     await page.evaluate(()=>{v.timeline.seek(.4)})
     await check(()=>q('caption').textContent==='<img src=x>\nRidge' && !q('text img') &&
       Math.abs(+q('caption').style.opacity-.5)<.001 && q('title') && !q('label').hidden)
+    // A projected name must not reflow into a narrow column as it enters a portrait view.
+    await page.setViewportSize({width:550,height:886})
+    await until(()=>v.canvas.clientWidth===550 && v.canvas.clientHeight===886)
+    const positions=await page.evaluate(()=>{
+      const rect=v.canvas.getBoundingClientRect()
+      const target=v.screenToView(rect.right-30,rect.top+rect.height/2)
+      return [90,180-target.lng,target.lng,90].map(lng=>{
+        v.setView({lng})
+        const label=q('label')
+        const box=label.getBoundingClientRect()
+        return {hidden:label.hidden,width:box.width,height:box.height,left:box.left-rect.left,right:rect.right-box.right}
+      })
+    })
+    const [center,right,left,back]=positions
+    assert.ok(center.width>60 && center.height<40)
+    assert.deepEqual(back,center)
+    for(const box of [right,left]){
+      assert.ok(!box.hidden && box.width===center.width && box.height===center.height,JSON.stringify(box))
+      assert.ok(box.left>=0 && box.right>=0)
+    }
+    assert.ok(right.right<30 && left.left<30)
     await page.evaluate(()=>{v.timeline.seek(1.5);v.setView({lng:270})})
     await check(()=>document.querySelectorAll('.avansel-caption').length===2 && q('label').hidden)
     await page.evaluate(()=>{v.captions.setLanguage('ru');v.setView({lng:90})})

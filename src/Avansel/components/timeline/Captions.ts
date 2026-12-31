@@ -111,7 +111,7 @@ export class Captions implements CaptionSettings {
       el.lang=cue.language
       this.bottom.append(el)
     } else if (cue.type==='label') {
-      el.style.cssText+=';position:absolute;max-width:60%;transform:translate(-50%,-100%);font-size:.82em;border:1px solid #ffffff55'
+      el.style.cssText+=';position:absolute;width:max-content;max-width:60%;transform:translate(-50%,-100%);font-size:.82em;border:1px solid #ffffff55'
       this.root.append(el)
     } else {
       if (cue.type==='title') el.style.cssText+=';font-weight:700;font-size:1.32em'
@@ -171,7 +171,10 @@ export class Captions implements CaptionSettings {
         const el=this.nodes.get(cue)
         el.hidden=!point.visible
         if (point.visible) {
-          el.style.left=(point.x-rect.left)+'px'
+          // Size the label independently of its anchor, then slide it just inside either edge.
+          const inset=el.offsetWidth/2+8
+          const x=Math.max(inset,Math.min(point.x-rect.left,rect.width-inset))
+          el.style.left=x+'px'
           el.style.top=(point.y-rect.top)+'px'
           const box=el.getBoundingClientRect()
           el.hidden=box.left<rect.left || box.right>rect.right || box.top<top || box.bottom>bottom ||
