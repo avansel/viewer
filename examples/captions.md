@@ -11,7 +11,9 @@ The [local example](http://127.0.0.1:3000/examples/timeline.html) pairs a captio
 ]
 ```
 
-Fades and cue bounds use seconds. The start is inclusive. The end is exclusive. The viewer reprojects labels when the view changes and hides them outside the viewport, over hotspots or in reserved areas. Flat media accepts all types except directional labels.
+Fades and cue bounds use seconds. The start is inclusive. The end is exclusive. Flat media accepts all types except directional labels.
+
+Labels follow their direction as the camera moves. Near either side of the viewport, the label shifts inward to stay readable. Long names wrap at 60% of the viewer width. The viewer hides a label when its direction leaves the frame or when it would overlap a hotspot, another label or a reserved area.
 
 Captions start enabled. Set `timeline.captionLanguage` to a language present in that scene or omit it to use the first track. `viewer.captions.setLanguage('en')` keeps the choice across scenes when available. Pass null to reset. `viewer.captions.setEnabled(false)` hides subtitles while leaving titles and labels intact. Select narration separately with `viewer.audio.setLanguage('ru')`. Muting audio keeps the subtitles readable.
 

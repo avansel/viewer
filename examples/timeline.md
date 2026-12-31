@@ -86,4 +86,4 @@ Listen on `viewer.canvas`. The first four events provide `sceneId`, `state`, `cu
 
 A failed optional source is skipped. If playback is blocked, resume from a gesture. Initial scene load failures use `panoError` and keep the previous scene. Successful changes dispose the old clock and its tracks. Call `viewer.destroy()` on unmount. See [camera keyframes](camera.md), [timed text](captions.md) and [route controls](controls.md).
 
-See the [deterministic tests](https://github.com/avansel/viewer/blob/v0.13.0/src/Avansel/components/timeline/Timeline.test.ts) and [browser checks](https://github.com/avansel/viewer/blob/v0.13.0/tests/timeline.mjs).
+See the [deterministic tests](https://github.com/avansel/viewer/blob/v0.13.1/src/Avansel/components/timeline/Timeline.test.ts) and [browser checks](https://github.com/avansel/viewer/blob/v0.13.1/tests/timeline.mjs).
