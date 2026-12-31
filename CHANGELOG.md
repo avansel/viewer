@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.1
+
+- Keep directional labels readable near both edges of a panorama. A label shifts inward as its anchor approaches the edge and disappears when its anchor leaves the view. Long names wrap at 60% of the viewer width.
+- Added a portrait browser test that moves a street name to both edges and back to the center. Try it in the [custom controls example](https://avansel.github.io/examples/custom-controls/).
+
 ## 0.13.0
 
 - Synchronize source cuts, voice tracks, ambient sound and timed inserts on a seekable scene clock. Keep the last frame interactive while narration continues.

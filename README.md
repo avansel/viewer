@@ -6,7 +6,7 @@ A JavaScript viewer for interactive photos, video, 360° panoramas and virtual t
 
 [API reference](https://avansel.github.io/api/) · [Gyroscope](https://avansel.github.io/examples/gyroscope/) · [Navigation and transitions](https://avansel.github.io/examples/navigation/) · [Auto-rotate](https://avansel.github.io/examples/auto-rotate/) · [Tween animations](https://avansel.github.io/examples/tweens/)
 
-## Guided tours in 0.13.0
+## Guided tours
 
 [Take a guided walk in Poznań](https://avansel.github.io/examples/guided-tour/) or [try continuous playback](https://avansel.github.io/examples/continuous/). Drag to explore during narration. Choose **Return to guide** to rejoin the camera at the current time.
 
@@ -26,10 +26,10 @@ For Studio instructions without JavaScript, see [English](https://avansel.com/en
 
 ## Quick start
 
-Install the [0.13.0 release](https://github.com/avansel/viewer/releases/tag/v0.13.0) from GitHub.
+Install the [0.13.1 release](https://github.com/avansel/viewer/releases/tag/v0.13.1) from GitHub.
 
 ```sh
-npm install https://github.com/avansel/viewer/releases/download/v0.13.0/avansel-0.13.0.tgz
+npm install https://github.com/avansel/viewer/releases/download/v0.13.1/avansel-0.13.1.tgz
 ```
 
 Give the container a height. The viewer resizes with its container.
